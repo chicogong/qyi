@@ -9,9 +9,16 @@ final class TranslationModel: ObservableObject {
     }
 
     @Published var source = "" {
-        didSet { if oldValue != source { reset() } }
+        didSet {
+            guard oldValue != source else { return }
+            reset()
+            let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { manualDirection = nil }
+            detectedDirection = .inferred(from: trimmed)
+        }
     }
-    @Published private(set) var direction = Direction.englishToChinese
+    @Published private var detectedDirection = Direction.englishToChinese
+    @Published private(set) var manualDirection: Direction?
     @Published private(set) var phase = Phase.idle
     @Published private(set) var copied = false
     @Published var shortcut: TranslationShortcut?
@@ -26,23 +33,22 @@ final class TranslationModel: ObservableObject {
         client = HunyuanClient(deviceID: deviceID)
     }
 
-    var sourceLanguage: String { direction == .englishToChinese ? "英语" : "简体中文" }
+    var direction: Direction { manualDirection ?? detectedDirection }
+    var sourceLanguage: String { direction == .englishToChinese ? "英语" : "中文" }
     var targetLanguage: String { direction == .englishToChinese ? "简体中文" : "英语" }
     var canTranslate: Bool { !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && phase != .loading }
 
-    func translateToChinese(_ text: String?) {
+    func translateIncoming(_ text: String?, fixedDirection: Direction? = nil) {
         let input = text ?? ""
-        if direction == .englishToChinese, source == input {
-            if case .result = phase { return }
-            if phase == .loading { return }
-        }
-        reset()
-        direction = .englishToChinese
+        let previousDirection = direction
         source = input
+        manualDirection = fixedDirection
+        if direction != previousDirection { reset() }
         guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            phase = .error("没有读到文字，请在上方输入或粘贴英文。")
+            phase = .error("没有读到文字，请在上方输入或粘贴原文。")
             return
         }
+        if case .result = phase { return }
         translate()
     }
 
@@ -70,14 +76,21 @@ final class TranslationModel: ObservableObject {
     }
 
     func swap() {
+        let reversed = direction.reversed
         let previous = phase
         let original = source
         reset()
-        direction = direction.reversed
         if case let .result(text) = previous {
             source = text
             phase = .result(original)
         }
+        manualDirection = reversed
+    }
+
+    func resumeAutomaticDirection() {
+        let previous = direction
+        manualDirection = nil
+        if direction != previous { reset() }
     }
 
     func copyResult() {

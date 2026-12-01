@@ -63,6 +63,18 @@ private func json(_ request: URLRequest) throws -> [String: Any] {
     #expect(await service.requests.isEmpty)
 }
 
+@Test func detectsDirectionForEachRequestAndHonorsAnOverride() async throws {
+    let service = MockService([login, success, success, success])
+    let client = service.client()
+    _ = try await client.translate("会议推迟了")
+    _ = try await client.translate("Please check the calendar.")
+    _ = try await client.translate("会议推迟了", direction: .englishToChinese)
+    let requests = await service.requests.dropFirst()
+    let bodies = try requests.map(json)
+    #expect(bodies.compactMap { $0["source_language"] as? String } == ["zh", "en", "en"])
+    #expect(bodies.compactMap { $0["target_language"] as? String } == ["en", "zh", "zh"])
+}
+
 @Test func exactLengthLimit() async throws {
     let service = MockService([login, success])
     let client = service.client()
@@ -127,6 +139,6 @@ func liveTranslationInBothDirections() async throws {
     let client = HunyuanClient(deviceID: UUID().uuidString)
     let chinese = try await client.translate("The moon orbits the Earth.")
     #expect(chinese.contains("月") && chinese.contains("地球"))
-    let english = try await client.translate("月亮围绕地球运行。", direction: .chineseToEnglish).lowercased()
+    let english = try await client.translate("月亮围绕地球运行。").lowercased()
     #expect(english.contains("moon") && english.contains("earth"))
 }

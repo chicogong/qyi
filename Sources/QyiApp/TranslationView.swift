@@ -21,6 +21,12 @@ struct TranslationView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
+                if model.manualDirection != nil {
+                    Button("恢复自动", action: model.resumeAutomaticDirection)
+                        .font(.caption)
+                        .buttonStyle(.link)
+                        .help("根据当前原文重新判断翻译方向")
+                }
                 Button(action: model.swap) {
                     Image(systemName: "arrow.up.arrow.down").frame(width: 24, height: 20)
                 }

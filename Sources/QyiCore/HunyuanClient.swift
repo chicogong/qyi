@@ -1,13 +1,5 @@
 import Foundation
 
-public enum Direction: Sendable {
-    case englishToChinese, chineseToEnglish
-
-    public var reversed: Self { self == .englishToChinese ? .chineseToEnglish : .englishToChinese }
-    var sourceCode: String { self == .englishToChinese ? "en" : "zh" }
-    var targetCode: String { reversed.sourceCode }
-}
-
 public enum TranslationError: LocalizedError, Equatable {
     case empty, tooLong, invalidReply, sensitive
     case http(Int, String)
@@ -79,11 +71,12 @@ public actor HunyuanClient {
         self.transport = transport
     }
 
-    public func translate(_ input: String, direction: Direction = .englishToChinese) async throws -> String {
+    public func translate(_ input: String, direction: Direction? = nil) async throws -> String {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw TranslationError.empty }
         guard text.unicodeScalars.count <= Self.characterLimit else { throw TranslationError.tooLong }
-        let body = TranslationBody(sourceText: text, sourceLanguage: direction.sourceCode, targetLanguage: direction.targetCode)
+        let resolved = direction ?? .inferred(from: text)
+        let body = TranslationBody(sourceText: text, sourceLanguage: resolved.sourceCode, targetLanguage: resolved.targetCode)
         return try await translate(body, canRenew: true)
     }
 

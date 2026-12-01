@@ -1,5 +1,8 @@
 import AppKit
+import Carbon.HIToolbox
+import ServiceManagement
 import SwiftUI
+import QyiCore
 
 @MainActor
 private final class TranslationPanel: NSPanel {
@@ -30,7 +33,7 @@ private final class TranslationPanel: NSPanel {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private let model = TranslationModel()
     private var panel: TranslationPanel!
     private var statusItem: NSStatusItem!
@@ -39,6 +42,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let shortcutKey = "translationShortcut"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let launchedAtLogin = event?.eventID == kAEOpenApplication
+            && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         buildPanel()
         let saved = UserDefaults.standard.string(forKey: shortcutKey).flatMap(TranslationShortcut.init(rawValue:))
         let choice = saved ?? .commandShiftE
@@ -46,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         buildMenus()
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
-        showPanel()
+        if !launchedAtLogin { showPanel() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -111,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func updateStatusMenu() {
         let menu = NSMenu()
         menu.addItem(menuItem("打开轻译", action: #selector(showPanel)))
-        let clipboard = menuItem("翻译剪贴板为中文", action: #selector(translateClipboard), key: model.shortcut?.key ?? "")
+        let clipboard = menuItem("翻译剪贴板", action: #selector(translateClipboard), key: model.shortcut?.key ?? "")
         clipboard.keyEquivalentModifierMask = model.shortcut?.modifiers ?? []
         menu.addItem(clipboard)
         let options = NSMenu()
@@ -123,10 +129,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let title = model.shortcut == nil ? "选择可用快捷键" : "翻译快捷键"
         menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = options
+        menu.addItem(menuItem("登录时启动", action: #selector(toggleLoginItem)))
+        menu.addItem(menuItem("在系统设置中允许轻译…", action: #selector(openLoginSettings)))
         menu.addItem(.separator())
         menu.addItem(menuItem("退出轻译", action: #selector(quit), key: "q"))
+        menu.delegate = self
+        menuNeedsUpdate(menu)
         statusItem.menu = menu
     }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let status = SMAppService.mainApp.status
+        let item = menu.items.first { $0.action == #selector(toggleLoginItem) }
+        switch status {
+        case .enabled: item?.state = .on
+        case .requiresApproval: item?.state = .mixed
+        default: item?.state = .off
+        }
+        menu.items.first { $0.action == #selector(openLoginSettings) }?.isHidden = status != .requiresApproval
+    }
+
+    @objc private func toggleLoginItem() {
+        let service = SMAppService.mainApp
+        do {
+            switch service.status {
+            case .enabled, .requiresApproval:
+                try service.unregister()
+            default:
+                try service.register()
+                if service.status == .requiresApproval { openLoginSettings() }
+            }
+        } catch {
+            if service.status == .requiresApproval {
+                openLoginSettings()
+            } else {
+                let alert = NSAlert()
+                alert.messageText = "未能更改登录启动设置"
+                alert.informativeText = error.localizedDescription
+                alert.runModal()
+            }
+        }
+    }
+
+    @objc private func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
 
     @objc private func changeShortcut(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let choice = TranslationShortcut(rawValue: raw) else { return }
@@ -154,7 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func translateClipboard() {
         let text = NSPasteboard.general.string(forType: .string)
         showPanel()
-        model.translateToChinese(text)
+        model.translateIncoming(text)
     }
 
     @objc func translateSelection(_ board: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
@@ -163,7 +208,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         showPanel()
-        model.translateToChinese(text)
+        // Existing Services shortcuts named “轻译为中文” explicitly request Chinese.
+        model.translateIncoming(text, fixedDirection: userData == "automatic" ? nil : .englishToChinese)
     }
 
     @objc private func hidePanel() {
