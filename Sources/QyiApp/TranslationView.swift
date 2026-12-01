@@ -17,6 +17,9 @@ struct TranslationView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(model.sourceLanguage).font(.headline)
+                Text("回车翻译 · ⇧↩ 换行")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Spacer()
                 Button(action: model.swap) {
                     Image(systemName: "arrow.up.arrow.down").frame(width: 24, height: 20)
@@ -27,23 +30,14 @@ struct TranslationView: View {
                 .accessibilityLabel("交换语言")
             }
 
-            ZStack(alignment: .topLeading) {
-                if model.source.isEmpty {
-                    Text(model.direction == .englishToChinese ? "输入或粘贴英文…" : "输入或粘贴中文…")
-                        .foregroundStyle(.tertiary)
-                        .padding(.horizontal, 5)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-                TextEditor(text: $model.source)
-                    .scrollContentBackground(.hidden)
-                    .focused($editingSource)
-                    .accessibilityLabel("原文")
-            }
-            .font(.system(size: 16))
-            .padding(.top, 8)
-            .padding(.horizontal, -5)
-            .frame(minHeight: 65, maxHeight: .infinity)
+            TextEditor(text: $model.source)
+                .scrollContentBackground(.hidden)
+                .focused($editingSource)
+                .accessibilityLabel("原文")
+                .font(.system(size: 16))
+                .padding(.top, 8)
+                .padding(.horizontal, -5)
+                .frame(minHeight: 65, maxHeight: .infinity)
 
             Divider().padding(.vertical, 12)
 
@@ -57,7 +51,8 @@ struct TranslationView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(ink)
-                    .help("复制译文")
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                    .help("复制译文（⇧⌘C）")
                     .accessibilityLabel(model.copied ? "已复制" : "复制译文")
                 }
             }
@@ -71,7 +66,7 @@ struct TranslationView: View {
             .frame(minHeight: 64, maxHeight: .infinity)
 
             HStack {
-                Text(model.shortcutAvailable ? "⌃⌥T  翻译剪贴板" : "从菜单栏翻译剪贴板")
+                Text(model.shortcut.map { "\($0.label)  翻译剪贴板" } ?? "从菜单栏翻译剪贴板")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -80,7 +75,7 @@ struct TranslationView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(ink)
                     .disabled(!model.canTranslate)
-                    .help("翻译（⌘↩）")
+                    .help("回车翻译，Shift + 回车换行")
             }
             .padding(.top, 10)
         }

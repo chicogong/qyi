@@ -4,13 +4,25 @@ import SwiftUI
 @MainActor
 private final class TranslationPanel: NSPanel {
     var dismiss: (() -> Void)?
+    var submit: (() -> Void)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, event.keyCode == 53,
-           (firstResponder as? NSTextInputClient)?.hasMarkedText() != true {
+        guard event.type == .keyDown, (firstResponder as? NSTextInputClient)?.hasMarkedText() != true else {
+            super.sendEvent(event)
+            return
+        }
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if event.keyCode == 53, flags.isEmpty {
             dismiss?()
+        } else if [36, 76].contains(event.keyCode), let editor = firstResponder as? NSTextView, editor.isEditable,
+                  flags.isEmpty || flags == .shift {
+            if flags == .shift {
+                editor.insertNewline(nil)
+            } else if !event.isARepeat {
+                submit?()
+            }
         } else {
             super.sendEvent(event)
         }
@@ -24,10 +36,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem!
     private var previousApp: NSRunningApplication?
     private lazy var hotKey = GlobalHotKey { [weak self] in self?.translateClipboard() }
+    private let shortcutKey = "translationShortcut"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildPanel()
-        model.shortcutAvailable = hotKey.register()
+        let saved = UserDefaults.standard.string(forKey: shortcutKey).flatMap(TranslationShortcut.init(rawValue:))
+        let choice = saved ?? .commandShiftE
+        if hotKey.register(choice) { model.shortcut = choice }
         buildMenus()
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
@@ -52,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.delegate = self
         panel.dismiss = { [weak self] in self?.hidePanel() }
+        panel.submit = { [weak self] in self?.model.translate() }
         panel.contentView = NSHostingView(rootView: TranslationView(model: model))
         panel.setContentSize(rect.size)
         panel.contentMinSize = NSSize(width: 350, height: 265)
@@ -71,18 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         symbol?.isTemplate = true
         statusItem.button?.image = symbol
         statusItem.button?.toolTip = "轻译"
-        let menu = NSMenu()
-        menu.addItem(menuItem("打开轻译", action: #selector(showPanel)))
-        let clipboard = menuItem("翻译剪贴板为中文", action: #selector(translateClipboard), key: model.shortcutAvailable ? "t" : "")
-        clipboard.keyEquivalentModifierMask = [.control, .option]
-        menu.addItem(clipboard)
-        if !model.shortcutAvailable {
-            let notice = NSMenuItem(title: "全局快捷键 ⌃⌥T 不可用", action: nil, keyEquivalent: "")
-            menu.addItem(notice)
-        }
-        menu.addItem(.separator())
-        menu.addItem(menuItem("退出轻译", action: #selector(quit), key: "q"))
-        statusItem.menu = menu
+        updateStatusMenu()
 
         // An accessory app still needs an Edit menu for standard text shortcuts.
         let main = NSMenu()
@@ -101,6 +106,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         NSApp.mainMenu = main
+    }
+
+    private func updateStatusMenu() {
+        let menu = NSMenu()
+        menu.addItem(menuItem("打开轻译", action: #selector(showPanel)))
+        let clipboard = menuItem("翻译剪贴板为中文", action: #selector(translateClipboard), key: model.shortcut?.key ?? "")
+        clipboard.keyEquivalentModifierMask = model.shortcut?.modifiers ?? []
+        menu.addItem(clipboard)
+        let options = NSMenu()
+        for choice in TranslationShortcut.allCases {
+            let item = menuItem(choice.label, action: #selector(changeShortcut(_:)))
+            item.representedObject = choice.rawValue
+            item.state = choice == model.shortcut ? .on : .off
+            options.addItem(item)
+        }
+        let title = model.shortcut == nil ? "选择可用快捷键" : "翻译快捷键"
+        menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = options
+        menu.addItem(.separator())
+        menu.addItem(menuItem("退出轻译", action: #selector(quit), key: "q"))
+        statusItem.menu = menu
+    }
+
+    @objc private func changeShortcut(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let choice = TranslationShortcut(rawValue: raw) else { return }
+        guard hotKey.register(choice) else {
+            let alert = NSAlert()
+            alert.messageText = "无法启用 \(choice.label)"
+            alert.informativeText = "这个组合键可能已被占用，请选择另一个快捷键。"
+            alert.runModal()
+            return
+        }
+        model.shortcut = choice
+        UserDefaults.standard.set(raw, forKey: shortcutKey)
+        updateStatusMenu()
     }
 
     @objc private func showPanel() {

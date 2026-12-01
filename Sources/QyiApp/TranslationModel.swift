@@ -14,7 +14,7 @@ final class TranslationModel: ObservableObject {
     @Published private(set) var direction = Direction.englishToChinese
     @Published private(set) var phase = Phase.idle
     @Published private(set) var copied = false
-    @Published var shortcutAvailable = false
+    @Published var shortcut: TranslationShortcut?
 
     private let client: HunyuanClient
     private var request: Task<Void, Never>?
