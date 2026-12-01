@@ -1,0 +1,30 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Some upgraded Command Line Tools installations retain an older private
+# PackageDescription interface. Select the matching public one for this build.
+pm="$(dirname "$(xcrun --find swiftc)")/../lib/swift/pm"
+module="$pm/ManifestAPI/PackageDescription.swiftmodule"
+interface="$module/$(uname -m)-apple-macos"
+if [[ -z "${SWIFTPM_CUSTOM_LIBS_DIR:-}" && -f "$interface.private.swiftinterface" && -f "$interface.swiftinterface" ]] &&
+   ! cmp -s <(sed -n '2p' "$interface.private.swiftinterface") <(sed -n '2p' "$interface.swiftinterface"); then
+    export SWIFTPM_CUSTOM_LIBS_DIR="$PWD/.build/swiftpm-libs"
+    api="$SWIFTPM_CUSTOM_LIBS_DIR/ManifestAPI"
+    mkdir -p "$api/PackageDescription.swiftmodule"
+    ln -sfn "$pm/PluginAPI" "$SWIFTPM_CUSTOM_LIBS_DIR/PluginAPI"
+    ln -sfn "$pm/ManifestAPI/CompilerPluginSupport.swiftmodule" "$api/CompilerPluginSupport.swiftmodule"
+    ln -sf "$pm/ManifestAPI/libPackageDescription.dylib" "$api/"
+    for file in "$module"/*; do
+        case "$file" in *.private.swiftinterface) continue ;; esac
+        ln -sf "$file" "$api/PackageDescription.swiftmodule/"
+    done
+fi
+
+# Standalone Command Line Tools can omit this path on incremental test builds.
+testing_plugins="$pm/../host/plugins/testing"
+if [[ "${1:-}" == test && -f "$testing_plugins/libTestingMacros.dylib" ]]; then
+    set -- "$@" -Xswiftc -plugin-path -Xswiftc "$testing_plugins"
+fi
+
+exec swift "$@"
