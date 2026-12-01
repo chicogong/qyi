@@ -1,45 +1,21 @@
 import AppKit
+@preconcurrency import ApplicationServices
 import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
 import QyiCore
 
 @MainActor
-private final class TranslationPanel: NSPanel {
-    var dismiss: (() -> Void)?
-    var submit: (() -> Void)?
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
-
-    override func sendEvent(_ event: NSEvent) {
-        guard event.type == .keyDown, (firstResponder as? NSTextInputClient)?.hasMarkedText() != true else {
-            super.sendEvent(event)
-            return
-        }
-        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        if event.keyCode == 53, flags.isEmpty {
-            dismiss?()
-        } else if [36, 76].contains(event.keyCode), let editor = firstResponder as? NSTextView, editor.isEditable,
-                  flags.isEmpty || flags == .shift {
-            if flags == .shift {
-                editor.insertNewline(nil)
-            } else if !event.isARepeat {
-                submit?()
-            }
-        } else {
-            super.sendEvent(event)
-        }
-    }
-}
-
-@MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let model = TranslationModel()
     private var panel: TranslationPanel!
     private var statusItem: NSStatusItem!
     private var previousApp: NSRunningApplication?
-    private lazy var hotKey = GlobalHotKey { [weak self] in self?.translateClipboard() }
+    private var selectionTask: Task<Void, Never>?
+    private let selectionReader = SelectedTextReader()
+    private lazy var hotKey = GlobalHotKey { [weak self] in self?.translateFromShortcut() }
     private let shortcutKey = "translationShortcut"
+    private let clipboardOnlyKey = "useClipboardWithoutSelectionAccess"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let event = NSAppleEventManager.shared().currentAppleEvent
@@ -60,7 +36,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return false
     }
 
-    func applicationWillTerminate(_ notification: Notification) { hotKey.unregister() }
+    func applicationWillTerminate(_ notification: Notification) {
+        selectionTask?.cancel()
+        hotKey.unregister()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) { refreshSelectionAccess() }
 
     private func buildPanel() {
         let rect = NSRect(x: 0, y: 0, width: 480, height: 320)
@@ -71,14 +52,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.isRestorable = false
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        panel.delegate = self
         panel.dismiss = { [weak self] in self?.hidePanel() }
         panel.submit = { [weak self] in self?.model.translate() }
-        panel.contentView = NSHostingView(rootView: TranslationView(model: model))
+        let view = TranslationView(model: model, requestAccess: requestSelectionAccess,
+                                   useClipboard: chooseClipboardFallback,
+                                   fitOutput: { [weak self] size in self?.fitOutput(size) })
+        panel.contentView = NSHostingView(rootView: view)
         panel.setContentSize(rect.size)
         panel.contentMinSize = NSSize(width: 350, height: 265)
-        panel.center()
-        panel.setFrameAutosaveName("TranslationPanel")
+        panel.restoreReadingFrame()
     }
 
     private func menuItem(_ title: String, action: Selector, key: String = "") -> NSMenuItem {
@@ -117,9 +99,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func updateStatusMenu() {
         let menu = NSMenu()
         menu.addItem(menuItem("打开轻译", action: #selector(showPanel)))
-        let clipboard = menuItem("翻译剪贴板", action: #selector(translateClipboard), key: model.shortcut?.key ?? "")
-        clipboard.keyEquivalentModifierMask = model.shortcut?.modifiers ?? []
-        menu.addItem(clipboard)
+        let selection = menuItem("快捷翻译", action: #selector(translateFromShortcut), key: model.shortcut?.key ?? "")
+        selection.keyEquivalentModifierMask = model.shortcut?.modifiers ?? []
+        menu.addItem(selection)
+        menu.addItem(menuItem("翻译剪贴板", action: #selector(translateClipboard)))
+        menu.addItem(menuItem("启用选词翻译…", action: #selector(requestSelectionAccess)))
         let options = NSMenu()
         for choice in TranslationShortcut.allCases {
             let item = menuItem(choice.label, action: #selector(changeShortcut(_:)))
@@ -139,6 +123,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        refreshSelectionAccess()
+        menu.items.first { $0.action == #selector(requestSelectionAccess) }?.isHidden = model.hasSelectionAccess
         let status = SMAppService.mainApp.status
         let item = menu.items.first { $0.action == #selector(toggleLoginItem) }
         switch status {
@@ -188,6 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func showPanel() {
+        selectionTask?.cancel()
+        selectionTask = nil
         if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             previousApp = front
         }
@@ -202,6 +190,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.translateIncoming(text)
     }
 
+    private func refreshSelectionAccess() {
+        let granted = AXIsProcessTrusted()
+        guard model.hasSelectionAccess != granted else { return }
+        if granted { UserDefaults.standard.removeObject(forKey: clipboardOnlyKey) }
+        model.setSelectionAccess(granted)
+    }
+
+    @objc private func requestSelectionAccess() {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        if !AXIsProcessTrustedWithOptions(options) {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        }
+        refreshSelectionAccess()
+    }
+
+    private func chooseClipboardFallback() {
+        UserDefaults.standard.set(true, forKey: clipboardOnlyKey)
+        translateClipboard()
+    }
+
+    @objc private func translateFromShortcut() {
+        selectionTask?.cancel()
+        refreshSelectionAccess()
+        guard let front = NSWorkspace.shared.frontmostApplication else { translateClipboard(); return }
+        let pid = front.processIdentifier
+        if pid == ProcessInfo.processInfo.processIdentifier {
+            if let editor = panel.firstResponder as? NSTextView, !editor.hasMarkedText(),
+               let range = Range(editor.selectedRange(), in: editor.string), !range.isEmpty {
+                model.translateIncoming(String(editor.string[range]))
+            } else {
+                translateClipboard()
+            }
+            return
+        }
+        guard model.hasSelectionAccess else { handleMissingSelectionAccess(); return }
+
+        let allowCopy = front.bundleIdentifier != "com.apple.finder"
+        selectionTask = Task { [weak self, selectionReader] in
+            let selection = await selectionReader.read(from: pid, allowCopy: allowCopy)
+            self?.finishSelection(selection, from: pid)
+        }
+    }
+
+    private func finishSelection(_ selection: SourceSelection, from pid: pid_t) {
+        guard !Task.isCancelled, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+        selectionTask = nil
+        switch selection {
+        case let .text(text):
+            showPanel()
+            model.translateIncoming(text)
+        case .none: translateClipboard()
+        case .permissionNeeded: handleMissingSelectionAccess()
+        case .unavailable:
+            showPanel()
+            model.showInputNotice(.error("无法读取当前选区。可使用「服务 → 用轻译翻译」，或从菜单栏翻译剪贴板。"))
+        }
+    }
+
+    private func handleMissingSelectionAccess() {
+        refreshSelectionAccess()
+        if UserDefaults.standard.bool(forKey: clipboardOnlyKey) {
+            translateClipboard()
+        } else {
+            showPanel()
+            model.showInputNotice(.selectionSetup)
+        }
+    }
+
+    private func fitOutput(_ measurement: OutputMeasurement?) {
+        guard let panel else { return }
+        if case let .result(text) = model.phase {
+            guard let measurement, measurement.text == text else { return }
+            panel.fitOutput(contentHeight: measurement.idealHeight, result: text)
+        } else if model.phase != .loading {
+            panel.fitOutput(contentHeight: nil, result: nil)
+        }
+    }
+
     @objc func translateSelection(_ board: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
         guard let text = board.string(forType: .string), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             error.pointee = "请选择要翻译的文字。"
@@ -213,16 +279,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func hidePanel() {
+        selectionTask?.cancel()
+        selectionTask = nil
         let restoreFocus = NSApp.isActive
         panel.orderOut(nil)
         model.cancelIfLoading()
         if restoreFocus { previousApp?.activate(options: []) }
         previousApp = nil
-    }
-
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
-        hidePanel()
-        return false
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

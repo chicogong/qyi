@@ -4,8 +4,23 @@ extension Notification.Name {
     static let focusTranslationSource = Notification.Name("QyiFocusTranslationSource")
 }
 
+struct OutputMeasurement: Equatable {
+    let text: String
+    let idealHeight: CGFloat
+}
+
+private struct OutputMeasurementKey: PreferenceKey {
+    static let defaultValue: OutputMeasurement? = nil
+    static func reduce(value: inout OutputMeasurement?, nextValue: () -> OutputMeasurement?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
 struct TranslationView: View {
     @ObservedObject var model: TranslationModel
+    let requestAccess: () -> Void
+    let useClipboard: () -> Void
+    let fitOutput: (OutputMeasurement?) -> Void
     @FocusState private var editingSource: Bool
     @Environment(\.colorScheme) private var scheme
 
@@ -14,6 +29,16 @@ struct TranslationView: View {
     }
 
     var body: some View {
+        GeometryReader { window in
+            content(windowHeight: window.size.height)
+        }
+        .frame(minWidth: 335, minHeight: 260)
+        .onPreferenceChange(OutputMeasurementKey.self, perform: fitOutput)
+        .onAppear { editingSource = true }
+        .onReceive(NotificationCenter.default.publisher(for: .focusTranslationSource)) { _ in editingSource = true }
+    }
+
+    private func content(windowHeight: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(model.sourceLanguage).font(.headline)
@@ -43,7 +68,7 @@ struct TranslationView: View {
                 .font(.system(size: 16))
                 .padding(.top, 8)
                 .padding(.horizontal, -5)
-                .frame(minHeight: 65, maxHeight: .infinity)
+                .frame(minHeight: 65, maxHeight: 100)
 
             Divider().padding(.vertical, 12)
 
@@ -64,17 +89,35 @@ struct TranslationView: View {
             }
             .frame(height: 20)
 
-            ScrollView {
-                output
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 7)
+            GeometryReader { viewport in
+                ScrollView {
+                    output
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 7)
+                        .background {
+                            if case let .result(text) = model.phase {
+                                GeometryReader { body in
+                                    Color.clear.preference(key: OutputMeasurementKey.self, value: OutputMeasurement(
+                                        text: text, idealHeight: windowHeight + body.size.height - viewport.size.height
+                                    ))
+                                }
+                            }
+                        }
+                }
             }
             .frame(minHeight: 64, maxHeight: .infinity)
 
             HStack {
-                Text(model.shortcut.map { "\($0.label)  翻译剪贴板" } ?? "从菜单栏翻译剪贴板")
+                Text(model.shortcut.map { "\($0.label)  快捷翻译" } ?? "从菜单栏翻译")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if !model.hasSelectionAccess, model.phase != .selectionSetup {
+                    Button("启用选词", action: requestAccess)
+                        .buttonStyle(.link)
+                        .font(.caption)
+                        .help("允许轻译读取前台应用的选中文字")
+                }
                 Spacer()
                 Button("翻译", action: model.translate)
                     .keyboardShortcut(.return, modifiers: .command)
@@ -88,9 +131,6 @@ struct TranslationView: View {
         .padding(.horizontal, 22)
         .padding(.top, 14)
         .padding(.bottom, 16)
-        .frame(minWidth: 335, minHeight: 260)
-        .onAppear { editingSource = true }
-        .onReceive(NotificationCenter.default.publisher(for: .focusTranslationSource)) { _ in editingSource = true }
     }
 
     @ViewBuilder private var output: some View {
@@ -101,6 +141,15 @@ struct TranslationView: View {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("正在翻译…").foregroundStyle(.secondary)
+            }
+        case .selectionSetup:
+            VStack(alignment: .leading, spacing: 8) {
+                Text("允许轻译使用「辅助功能」，即可翻译其他应用中选中的文字。")
+                    .font(.callout)
+                HStack {
+                    Button("允许选词翻译…", action: requestAccess)
+                    Button("继续用剪贴板", action: useClipboard)
+                }
             }
         case let .result(text):
             Text(verbatim: text)
