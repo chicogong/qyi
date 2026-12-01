@@ -19,7 +19,6 @@ private struct OutputMeasurementKey: PreferenceKey {
 struct TranslationView: View {
     @ObservedObject var model: TranslationModel
     let requestAccess: () -> Void
-    let useClipboard: () -> Void
     let fitOutput: (OutputMeasurement?) -> Void
     @FocusState private var editingSource: Bool
     @Environment(\.colorScheme) private var scheme
@@ -141,12 +140,6 @@ struct TranslationView: View {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("正在翻译…").foregroundStyle(.secondary)
-            }
-        case .selectionHelp:
-            VStack(alignment: .leading, spacing: 4) {
-                Text("可在原应用的「服务」菜单选「用轻译翻译」，或输入原文。")
-                    .font(.callout)
-                Button("翻译剪贴板", action: useClipboard).buttonStyle(.link)
             }
         case let .result(text):
             Text(verbatim: text)

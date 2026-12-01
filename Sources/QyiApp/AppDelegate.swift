@@ -66,7 +66,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.dismiss = { [weak self] in self?.hidePanel() }
         panel.submit = { [weak self] in self?.model.translate() }
         let view = TranslationView(model: model, requestAccess: requestSelectionAccess,
-                                   useClipboard: translateClipboard,
                                    fitOutput: { [weak self] size in self?.fitOutput(size) })
         panel.contentView = NSHostingView(rootView: view)
         panel.setContentSize(rect.size)
@@ -115,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         selection.keyEquivalentModifierMask = model.shortcut?.modifiers ?? []
         menu.addItem(selection)
         menu.addItem(menuItem("翻译剪贴板", action: #selector(translateClipboard)))
-        menu.addItem(menuItem("快捷键使用剪贴板", action: #selector(toggleClipboardShortcut)))
+        menu.addItem(menuItem("仅用系统服务选词", action: #selector(toggleServiceShortcut)))
         menu.addItem(menuItem("允许读取其他应用的选区…", action: #selector(requestSelectionAccess)))
         let options = NSMenu()
         for choice in TranslationShortcut.allCases {
@@ -138,9 +137,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         refreshSelectionAccess()
         menu.items.first { $0.action == #selector(requestSelectionAccess) }?.isHidden = model.hasSelectionAccess
-        let clipboard = menu.items.first { $0.action == #selector(toggleClipboardShortcut) }
-        clipboard?.isHidden = model.hasSelectionAccess
-        clipboard?.state = UserDefaults.standard.bool(forKey: clipboardOnlyKey) ? .on : .off
+        let serviceOnly = menu.items.first { $0.action == #selector(toggleServiceShortcut) }
+        serviceOnly?.isHidden = model.hasSelectionAccess || preferredShortcut != .commandShiftE
+        serviceOnly?.state = model.usesServiceShortcut ? .on : .off
         let status = SMAppService.mainApp.status
         let item = menu.items.first { $0.action == #selector(toggleLoginItem) }
         switch status {
@@ -181,9 +180,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @discardableResult
     private func configureShortcut(_ choice: TranslationShortcut) -> Bool {
-        // Leave ⇧⌘E to the source app's Services menu when it can supply the selection itself.
-        let useService = choice == .commandShiftE && !model.hasSelectionAccess
-            && !UserDefaults.standard.bool(forKey: clipboardOnlyKey)
+        let useService = ShortcutBehavior(clipboardPreference: UserDefaults.standard.object(forKey: clipboardOnlyKey) as? Bool,
+                                          hasSelectionAccess: model.hasSelectionAccess,
+                                          isCommandShiftE: choice == .commandShiftE) == .selectionService
         if useService {
             hotKey.unregister()
         } else if !hotKey.register(choice) {
@@ -194,12 +193,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return true
     }
 
-    @objc private func toggleClipboardShortcut() {
+    @objc private func toggleServiceShortcut() {
         let defaults = UserDefaults.standard
-        let previous = defaults.bool(forKey: clipboardOnlyKey)
-        defaults.set(!previous, forKey: clipboardOnlyKey)
+        let previous = defaults.object(forKey: clipboardOnlyKey) as? Bool
+        // This existing preference is false when the user explicitly chooses the text-only service.
+        defaults.set(model.usesServiceShortcut, forKey: clipboardOnlyKey)
         guard configureShortcut(preferredShortcut) else {
-            defaults.set(previous, forKey: clipboardOnlyKey)
+            if let previous { defaults.set(previous, forKey: clipboardOnlyKey) }
+            else { defaults.removeObject(forKey: clipboardOnlyKey) }
             showShortcutConflict(preferredShortcut)
             return
         }
@@ -232,9 +233,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func translateClipboard() {
-        let text = NSPasteboard.general.string(forType: .string)
+        if let text = TranslationClipboard.text(from: .general) {
+            showPanel()
+            model.translateIncoming(text)
+        } else {
+            openForInput()
+        }
+    }
+
+    private func openForInput() {
+        model.prepareForInput()
         showPanel()
-        model.translateIncoming(text)
     }
 
     private func refreshSelectionAccess() {
@@ -270,7 +279,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let front = NSWorkspace.shared.frontmostApplication else { translateClipboard(); return }
         let pid = front.processIdentifier
         if pid == ProcessInfo.processInfo.processIdentifier {
-            if let editor = panel.firstResponder as? NSTextView, !editor.hasMarkedText(),
+            if (panel.firstResponder as? NSTextView)?.hasMarkedText() == true { return }
+            if let editor = panel.firstResponder as? NSTextView,
                let range = Range(editor.selectedRange(), in: editor.string), !range.isEmpty {
                 model.translateIncoming(String(editor.string[range]))
             } else {
@@ -278,7 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return
         }
-        guard model.hasSelectionAccess else { handleMissingSelectionAccess(); return }
+        guard model.hasSelectionAccess else { translateClipboard(); return }
 
         let allowCopy = front.bundleIdentifier != "com.apple.finder"
         selectionTask = Task { [weak self, selectionReader] in
@@ -296,20 +306,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showPanel()
             model.translateIncoming(text)
         case .none: translateClipboard()
-        case .permissionNeeded: handleMissingSelectionAccess()
-        case .unavailable:
-            showPanel()
-            model.showInputNotice(.error("无法读取当前选区。可使用「服务 → 用轻译翻译」，或从菜单栏翻译剪贴板。"))
-        }
-    }
-
-    private func handleMissingSelectionAccess() {
-        refreshSelectionAccess()
-        if UserDefaults.standard.bool(forKey: clipboardOnlyKey) {
+        case .permissionNeeded:
+            refreshSelectionAccess()
             translateClipboard()
-        } else {
-            showPanel()
-            model.showInputNotice(.selectionHelp)
+        case .unavailable: openForInput()
         }
     }
 

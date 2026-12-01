@@ -5,7 +5,7 @@ import QyiCore
 @MainActor
 final class TranslationModel: ObservableObject {
     enum Phase: Equatable {
-        case idle, loading, selectionHelp, result(String), error(String)
+        case idle, loading, result(String), error(String)
     }
 
     @Published var source = "" {
@@ -108,12 +108,15 @@ final class TranslationModel: ObservableObject {
 
     func setSelectionAccess(_ granted: Bool) {
         hasSelectionAccess = granted
-        if granted, phase == .selectionHelp { reset() }
     }
 
-    func showInputNotice(_ notice: Phase) {
-        reset()
-        phase = notice
+    func prepareForInput() {
+        // Keep an unfinished draft. A new empty invocation replaces the previous translation.
+        switch phase {
+        case .result, .loading: source = ""
+        case .error: reset()
+        case .idle: break
+        }
     }
 
     private func reset() {
