@@ -5,7 +5,7 @@ import QyiCore
 @MainActor
 final class TranslationModel: ObservableObject {
     enum Phase: Equatable {
-        case idle, loading, selectionSetup, result(String), error(String)
+        case idle, loading, selectionHelp, result(String), error(String)
     }
 
     @Published var source = "" {
@@ -23,6 +23,7 @@ final class TranslationModel: ObservableObject {
     @Published private(set) var copied = false
     @Published var shortcut: TranslationShortcut?
     @Published private(set) var hasSelectionAccess = false
+    @Published var usesServiceShortcut = false
 
     private let client: HunyuanClient
     private var request: Task<Void, Never>?
@@ -107,7 +108,7 @@ final class TranslationModel: ObservableObject {
 
     func setSelectionAccess(_ granted: Bool) {
         hasSelectionAccess = granted
-        if granted, phase == .selectionSetup { reset() }
+        if granted, phase == .selectionHelp { reset() }
     }
 
     func showInputNotice(_ notice: Phase) {

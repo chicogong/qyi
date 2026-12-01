@@ -32,7 +32,7 @@ struct TranslationView: View {
         GeometryReader { window in
             content(windowHeight: window.size.height)
         }
-        .frame(minWidth: 335, minHeight: 260)
+        .frame(minWidth: 335, minHeight: 218)
         .onPreferenceChange(OutputMeasurementKey.self, perform: fitOutput)
         .onAppear { editingSource = true }
         .onReceive(NotificationCenter.default.publisher(for: .focusTranslationSource)) { _ in editingSource = true }
@@ -68,9 +68,9 @@ struct TranslationView: View {
                 .font(.system(size: 16))
                 .padding(.top, 8)
                 .padding(.horizontal, -5)
-                .frame(minHeight: 65, maxHeight: 100)
+                .frame(height: 63)
 
-            Divider().padding(.vertical, 12)
+            Divider().padding(.vertical, 8)
 
             HStack {
                 Text(model.targetLanguage).font(.headline).foregroundStyle(ink)
@@ -106,13 +106,13 @@ struct TranslationView: View {
                         }
                 }
             }
-            .frame(minHeight: 64, maxHeight: .infinity)
+            .frame(minHeight: 38, maxHeight: .infinity)
 
             HStack {
-                Text(model.shortcut.map { "\($0.label)  快捷翻译" } ?? "从菜单栏翻译")
+                Text(model.shortcut.map { "\($0.label)  " + (model.usesServiceShortcut ? "翻译选词" : "快捷翻译") } ?? "从菜单栏翻译")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                if !model.hasSelectionAccess, model.phase != .selectionSetup {
+                if !model.hasSelectionAccess, !model.usesServiceShortcut {
                     Button("启用选词", action: requestAccess)
                         .buttonStyle(.link)
                         .font(.caption)
@@ -126,11 +126,11 @@ struct TranslationView: View {
                     .disabled(!model.canTranslate)
                     .help("回车翻译，Shift + 回车换行")
             }
-            .padding(.top, 10)
+            .padding(.top, 6)
         }
         .padding(.horizontal, 22)
         .padding(.top, 14)
-        .padding(.bottom, 16)
+        .padding(.bottom, 12)
     }
 
     @ViewBuilder private var output: some View {
@@ -142,14 +142,11 @@ struct TranslationView: View {
                 ProgressView().controlSize(.small)
                 Text("正在翻译…").foregroundStyle(.secondary)
             }
-        case .selectionSetup:
-            VStack(alignment: .leading, spacing: 8) {
-                Text("允许轻译使用「辅助功能」，即可翻译其他应用中选中的文字。")
+        case .selectionHelp:
+            VStack(alignment: .leading, spacing: 4) {
+                Text("可在原应用的「服务」菜单选「用轻译翻译」，或输入原文。")
                     .font(.callout)
-                HStack {
-                    Button("允许选词翻译…", action: requestAccess)
-                    Button("继续用剪贴板", action: useClipboard)
-                }
+                Button("翻译剪贴板", action: useClipboard).buttonStyle(.link)
             }
         case let .result(text):
             Text(verbatim: text)

@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var previousApp: NSRunningApplication?
     private var selectionTask: Task<Void, Never>?
+    private var accessCheck: Task<Void, Never>?
     private let selectionReader = SelectedTextReader()
     private lazy var hotKey = GlobalHotKey { [weak self] in self?.translateFromShortcut() }
     private let shortcutKey = "translationShortcut"
@@ -22,10 +23,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let launchedAtLogin = event?.eventID == kAEOpenApplication
             && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         buildPanel()
-        let saved = UserDefaults.standard.string(forKey: shortcutKey).flatMap(TranslationShortcut.init(rawValue:))
-        let choice = saved ?? .commandShiftE
-        if hotKey.register(choice) { model.shortcut = choice }
+        model.setSelectionAccess(AXIsProcessTrusted())
+        _ = configureShortcut(preferredShortcut)
         buildMenus()
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(sourceAppActivated),
+                                                         name: NSWorkspace.didActivateApplicationNotification, object: nil)
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
         if !launchedAtLogin { showPanel() }
@@ -38,13 +40,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         selectionTask?.cancel()
+        accessCheck?.cancel()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         hotKey.unregister()
     }
 
-    func applicationDidBecomeActive(_ notification: Notification) { refreshSelectionAccess() }
+    @objc private func sourceAppActivated(_ notification: Notification) {
+        // A Services invocation can activate the receiver before it delivers the selected text.
+        if let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+           app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            previousApp = app
+        }
+        refreshSelectionAccess()
+    }
 
     private func buildPanel() {
-        let rect = NSRect(x: 0, y: 0, width: 480, height: 320)
+        let rect = NSRect(x: 0, y: 0, width: 480, height: 222)
         panel = TranslationPanel(contentRect: rect, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         panel.title = "轻译"
         panel.level = .floating
@@ -55,11 +66,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.dismiss = { [weak self] in self?.hidePanel() }
         panel.submit = { [weak self] in self?.model.translate() }
         let view = TranslationView(model: model, requestAccess: requestSelectionAccess,
-                                   useClipboard: chooseClipboardFallback,
+                                   useClipboard: translateClipboard,
                                    fitOutput: { [weak self] size in self?.fitOutput(size) })
         panel.contentView = NSHostingView(rootView: view)
         panel.setContentSize(rect.size)
-        panel.contentMinSize = NSSize(width: 350, height: 265)
+        panel.contentMinSize = NSSize(width: 350, height: 222)
         panel.restoreReadingFrame()
     }
 
@@ -71,9 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func buildMenus() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let symbol = NSImage(systemSymbolName: "character.bubble", accessibilityDescription: "轻译")
-        symbol?.isTemplate = true
-        statusItem.button?.image = symbol
+        statusItem.button?.image = StatusIcon.make()
         statusItem.button?.toolTip = "轻译"
         updateStatusMenu()
 
@@ -81,6 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let main = NSMenu()
         let application = NSMenu()
         main.addItem(withTitle: "轻译", action: nil, keyEquivalent: "").submenu = application
+        let services = NSMenu()
+        application.addItem(withTitle: "服务", action: nil, keyEquivalent: "").submenu = services
+        NSApp.servicesMenu = services
         application.addItem(menuItem("关闭窗口", action: #selector(hidePanel), key: "w"))
         application.addItem(menuItem("退出轻译", action: #selector(quit), key: "q"))
         let edit = NSMenu(title: "编辑")
@@ -103,7 +115,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         selection.keyEquivalentModifierMask = model.shortcut?.modifiers ?? []
         menu.addItem(selection)
         menu.addItem(menuItem("翻译剪贴板", action: #selector(translateClipboard)))
-        menu.addItem(menuItem("启用选词翻译…", action: #selector(requestSelectionAccess)))
+        menu.addItem(menuItem("快捷键使用剪贴板", action: #selector(toggleClipboardShortcut)))
+        menu.addItem(menuItem("允许读取其他应用的选区…", action: #selector(requestSelectionAccess)))
         let options = NSMenu()
         for choice in TranslationShortcut.allCases {
             let item = menuItem(choice.label, action: #selector(changeShortcut(_:)))
@@ -125,6 +138,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         refreshSelectionAccess()
         menu.items.first { $0.action == #selector(requestSelectionAccess) }?.isHidden = model.hasSelectionAccess
+        let clipboard = menu.items.first { $0.action == #selector(toggleClipboardShortcut) }
+        clipboard?.isHidden = model.hasSelectionAccess
+        clipboard?.state = UserDefaults.standard.bool(forKey: clipboardOnlyKey) ? .on : .off
         let status = SMAppService.mainApp.status
         let item = menu.items.first { $0.action == #selector(toggleLoginItem) }
         switch status {
@@ -159,16 +175,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
 
-    @objc private func changeShortcut(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let choice = TranslationShortcut(rawValue: raw) else { return }
-        guard hotKey.register(choice) else {
-            let alert = NSAlert()
-            alert.messageText = "无法启用 \(choice.label)"
-            alert.informativeText = "这个组合键可能已被占用，请选择另一个快捷键。"
-            alert.runModal()
+    private var preferredShortcut: TranslationShortcut {
+        UserDefaults.standard.string(forKey: shortcutKey).flatMap(TranslationShortcut.init(rawValue:)) ?? .commandShiftE
+    }
+
+    @discardableResult
+    private func configureShortcut(_ choice: TranslationShortcut) -> Bool {
+        // Leave ⇧⌘E to the source app's Services menu when it can supply the selection itself.
+        let useService = choice == .commandShiftE && !model.hasSelectionAccess
+            && !UserDefaults.standard.bool(forKey: clipboardOnlyKey)
+        if useService {
+            hotKey.unregister()
+        } else if !hotKey.register(choice) {
+            return false
+        }
+        model.usesServiceShortcut = useService
+        model.shortcut = choice
+        return true
+    }
+
+    @objc private func toggleClipboardShortcut() {
+        let defaults = UserDefaults.standard
+        let previous = defaults.bool(forKey: clipboardOnlyKey)
+        defaults.set(!previous, forKey: clipboardOnlyKey)
+        guard configureShortcut(preferredShortcut) else {
+            defaults.set(previous, forKey: clipboardOnlyKey)
+            showShortcutConflict(preferredShortcut)
             return
         }
-        model.shortcut = choice
+        updateStatusMenu()
+    }
+
+    private func showShortcutConflict(_ choice: TranslationShortcut) {
+        let alert = NSAlert()
+        alert.messageText = "无法启用 \(choice.label)"
+        alert.informativeText = "这个组合键可能已被占用，请选择另一个快捷键。"
+        alert.runModal()
+    }
+
+    @objc private func changeShortcut(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let choice = TranslationShortcut(rawValue: raw) else { return }
+        guard configureShortcut(choice) else { showShortcutConflict(choice); return }
         UserDefaults.standard.set(raw, forKey: shortcutKey)
         updateStatusMenu()
     }
@@ -195,19 +242,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard model.hasSelectionAccess != granted else { return }
         if granted { UserDefaults.standard.removeObject(forKey: clipboardOnlyKey) }
         model.setSelectionAccess(granted)
+        configureShortcut(preferredShortcut)
     }
 
     @objc private func requestSelectionAccess() {
+        refreshSelectionAccess()
+        guard !model.hasSelectionAccess else { return }
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         if !AXIsProcessTrustedWithOptions(options) {
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
         }
-        refreshSelectionAccess()
-    }
-
-    private func chooseClipboardFallback() {
-        UserDefaults.standard.set(true, forKey: clipboardOnlyKey)
-        translateClipboard()
+        // The consent panel returns asynchronously. Reconfigure the active shortcut as soon as macOS grants access.
+        accessCheck?.cancel()
+        accessCheck = Task { [weak self] in
+            for _ in 0..<120 {
+                guard let self, !Task.isCancelled else { return }
+                self.refreshSelectionAccess()
+                if self.model.hasSelectionAccess { return }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
     }
 
     @objc private func translateFromShortcut() {
@@ -234,7 +288,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func finishSelection(_ selection: SourceSelection, from pid: pid_t) {
-        guard !Task.isCancelled, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+        guard !Task.isCancelled, let front = NSWorkspace.shared.frontmostApplication,
+              front.processIdentifier == pid || front.processIdentifier == ProcessInfo.processInfo.processIdentifier else { return }
         selectionTask = nil
         switch selection {
         case let .text(text):
@@ -254,7 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             translateClipboard()
         } else {
             showPanel()
-            model.showInputNotice(.selectionSetup)
+            model.showInputNotice(.selectionHelp)
         }
     }
 
@@ -284,7 +339,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let restoreFocus = NSApp.isActive
         panel.orderOut(nil)
         model.cancelIfLoading()
-        if restoreFocus { previousApp?.activate(options: []) }
+        guard restoreFocus else { return }
+        if let source = previousApp, !source.isTerminated {
+            if #available(macOS 14.0, *) {
+                NSApp.yieldActivation(to: source)
+                source.activate(from: .current, options: [])
+            } else {
+                source.activate(options: [.activateIgnoringOtherApps])
+            }
+        } else {
+            NSApp.hide(nil)
+        }
         previousApp = nil
     }
 
