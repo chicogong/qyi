@@ -56,7 +56,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func buildPanel() {
         let rect = NSRect(x: 0, y: 0, width: 480, height: 222)
-        panel = TranslationPanel(contentRect: rect, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        panel = TranslationPanel(contentRect: rect, styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
+                                 backing: .buffered, defer: false)
         panel.title = "轻译"
         panel.level = .floating
         panel.isReleasedWhenClosed = false
@@ -134,22 +135,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func translateClipboard() { present(.none) }
 
-    private func present(_ selection: SourceSelection, fixedDirection: Direction? = nil,
-                         keepSourceFocused: Bool = false) {
+    private func present(_ selection: SourceSelection, fixedDirection: Direction? = nil, focusSelection: Bool = true) {
         let input = ShortcutInput.resolve(selection) { TranslationClipboard.text(from: .general) }
         switch input {
         case let .text(text, origin):
             model.translateIncoming(text, fixedDirection: fixedDirection, from: origin)
-            if origin == .selection, keepSourceFocused {
-                // Keep the document key so the next gesture belongs to its new selection.
-                panel.orderFrontRegardless()
-            } else {
-                showPanel()
+            if origin == .selection {
+                // A nonactivating key panel receives Escape while the source app stays active.
+                if focusSelection { panel.makeKeyAndOrderFront(nil) }
+                else { panel.orderFrontRegardless() }
+                return
             }
         case .manual:
             model.prepareForInput()
-            showPanel()
         }
+        showPanel()
     }
 
     func refreshSelectionAccess() {
@@ -182,22 +182,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func translateFromShortcut() {
         selectionTask?.cancel()
         refreshSelectionAccess()
-        guard let front = NSWorkspace.shared.frontmostApplication else { translateClipboard(); return }
-        let pid = front.processIdentifier
-        if pid == ProcessInfo.processInfo.processIdentifier {
-            let editor = panel.isKeyWindow ? panel.firstResponder as? NSTextView : nil
-            if editor?.hasMarkedText() == true { return }
-            if let editor,
-               let range = Range(editor.selectedRange(), in: editor.string), !range.isEmpty {
-                present(.text(String(editor.string[range])))
-            } else {
-                translateClipboard()
-            }
+        let editor = panel.isKeyWindow ? panel.firstResponder as? NSTextView : nil
+        if editor?.hasMarkedText() == true { return }
+        if let editor, let range = Range(editor.selectedRange(), in: editor.string), !range.isEmpty {
+            present(.text(String(editor.string[range])))
             return
         }
+        guard let front = NSWorkspace.shared.frontmostApplication, front != .current else { translateClipboard(); return }
         guard model.hasSelectionAccess else { present(.permissionNeeded); return }
 
         model.beginSelectionRead()
+        let pid = front.processIdentifier
         let allowCopy = front.bundleIdentifier != "com.apple.finder"
         selectionTask = Task { [weak self, selectionReader] in
             let selection = await selectionReader.read(from: pid, allowCopy: allowCopy)
@@ -209,13 +204,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !Task.isCancelled else { return }
         selectionTask = nil
         guard model.phase == .readingSelection else { return }
-        // The text belongs to the shortcut's captured PID. A Stage Manager transition
-        // after capture must not discard it. A newer shortcut already cancelled this task.
+        let front = NSWorkspace.shared.frontmostApplication
+        let stillAtSource = front == sourceApp || front == .current
+        // A captured selection stays valid across app switches. Only take the keyboard
+        // if the user is still in the app that requested it.
         if case .text = selection {
-            present(selection, keepSourceFocused: true)
+            present(selection, focusSelection: stillAtSource)
             return
         }
-        guard let front = NSWorkspace.shared.frontmostApplication, front == sourceApp || front == .current else {
+        guard stillAtSource else {
             model.endSelectionRead()
             return
         }
@@ -240,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         selectionTask?.cancel()
         selectionTask = nil
-        present(.text(text), fixedDirection: userData == "automatic" ? nil : .englishToChinese, keepSourceFocused: true)
+        present(.text(text), fixedDirection: userData == "automatic" ? nil : .englishToChinese)
     }
 
     @objc func hidePanel() {
