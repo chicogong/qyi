@@ -148,10 +148,10 @@ struct TranslationView: View {
         switch model.phase {
         case .idle:
             Text("译文").foregroundStyle(.secondary).accessibilityHidden(true)
-        case .loading:
+        case .readingSelection, .loading:
             HStack(spacing: 7) {
                 ProgressView().controlSize(.small)
-                Text("正在翻译…").foregroundStyle(.secondary)
+                Text(model.phase == .readingSelection ? "正在读取选区…" : "正在翻译…").foregroundStyle(.secondary)
             }
         case let .result(text):
             Text(verbatim: text)

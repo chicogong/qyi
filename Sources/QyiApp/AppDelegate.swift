@@ -33,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if panel != nil { showPanel() }
+        if panel != nil, selectionTask == nil { showPanel() }
         return false
     }
 
@@ -62,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.isReleasedWhenClosed = false
         panel.isRestorable = false
         panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .canJoinAllApplications]
         panel.dismiss = { [weak self] in self?.hidePanel() }
         panel.submit = { [weak self] in self?.model.translate() }
         let view = TranslationView(model: model, requestAccess: requestSelectionAccess,
@@ -123,6 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showPanel() {
         selectionTask?.cancel()
         selectionTask = nil
+        model.endSelectionRead()
         if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             previousApp = front
         }
@@ -133,14 +134,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func translateClipboard() { present(.none) }
 
-    private func present(_ selection: SourceSelection, fixedDirection: Direction? = nil) {
+    private func present(_ selection: SourceSelection, fixedDirection: Direction? = nil,
+                         keepSourceFocused: Bool = false) {
         let input = ShortcutInput.resolve(selection) { TranslationClipboard.text(from: .general) }
-        showPanel()
         switch input {
         case let .text(text, origin):
             model.translateIncoming(text, fixedDirection: fixedDirection, from: origin)
+            if origin == .selection, keepSourceFocused {
+                // Keep the document key so the next gesture belongs to its new selection.
+                panel.orderFrontRegardless()
+            } else {
+                showPanel()
+            }
         case .manual:
             model.prepareForInput()
+            showPanel()
         }
     }
 
@@ -177,8 +185,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let front = NSWorkspace.shared.frontmostApplication else { translateClipboard(); return }
         let pid = front.processIdentifier
         if pid == ProcessInfo.processInfo.processIdentifier {
-            if (panel.firstResponder as? NSTextView)?.hasMarkedText() == true { return }
-            if let editor = panel.firstResponder as? NSTextView,
+            let editor = panel.isKeyWindow ? panel.firstResponder as? NSTextView : nil
+            if editor?.hasMarkedText() == true { return }
+            if let editor,
                let range = Range(editor.selectedRange(), in: editor.string), !range.isEmpty {
                 present(.text(String(editor.string[range])))
             } else {
@@ -188,17 +197,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         guard model.hasSelectionAccess else { present(.permissionNeeded); return }
 
+        model.beginSelectionRead()
         let allowCopy = front.bundleIdentifier != "com.apple.finder"
         selectionTask = Task { [weak self, selectionReader] in
             let selection = await selectionReader.read(from: pid, allowCopy: allowCopy)
-            self?.finishSelection(selection, from: pid)
+            self?.finishSelection(selection, from: front)
         }
     }
 
-    private func finishSelection(_ selection: SourceSelection, from pid: pid_t) {
-        guard !Task.isCancelled, let front = NSWorkspace.shared.frontmostApplication,
-              front.processIdentifier == pid || front.processIdentifier == ProcessInfo.processInfo.processIdentifier else { return }
+    private func finishSelection(_ selection: SourceSelection, from sourceApp: NSRunningApplication) {
+        guard !Task.isCancelled else { return }
         selectionTask = nil
+        guard model.phase == .readingSelection else { return }
+        // The text belongs to the shortcut's captured PID. A Stage Manager transition
+        // after capture must not discard it. A newer shortcut already cancelled this task.
+        if case .text = selection {
+            present(selection, keepSourceFocused: true)
+            return
+        }
+        guard let front = NSWorkspace.shared.frontmostApplication, front == sourceApp || front == .current else {
+            model.endSelectionRead()
+            return
+        }
         if selection == .permissionNeeded { refreshSelectionAccess() }
         present(selection)
     }
@@ -208,7 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if case let .result(text) = model.phase {
             guard let measurement, measurement.text == text else { return }
             panel.fitOutput(contentHeight: measurement.idealHeight, result: text)
-        } else if model.phase != .loading {
+        } else if model.phase != .loading && model.phase != .readingSelection {
             panel.fitOutput(contentHeight: nil, result: nil)
         }
     }
@@ -218,8 +238,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             error.pointee = "请选择要翻译的文字。"
             return
         }
-        // The legacy service explicitly requests Chinese.
-        present(.text(text), fixedDirection: userData == "automatic" ? nil : .englishToChinese)
+        selectionTask?.cancel()
+        selectionTask = nil
+        present(.text(text), fixedDirection: userData == "automatic" ? nil : .englishToChinese, keepSourceFocused: true)
     }
 
     @objc func hidePanel() {
@@ -227,6 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         selectionTask = nil
         let restoreFocus = NSApp.isActive
         panel.orderOut(nil)
+        model.endSelectionRead()
         model.cancelIfLoading()
         guard restoreFocus else { return }
         if let source = previousApp, !source.isTerminated {

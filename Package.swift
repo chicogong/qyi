@@ -8,6 +8,7 @@ let package = Package(
     targets: [
         .target(name: "QyiCore"),
         .executableTarget(name: "QyiApp", dependencies: ["QyiCore"]),
-        .testTarget(name: "QyiCoreTests", dependencies: ["QyiCore"])
+        .testTarget(name: "QyiCoreTests", dependencies: ["QyiCore"]),
+        .testTarget(name: "QyiAppTests", dependencies: ["QyiApp"])
     ]
 )

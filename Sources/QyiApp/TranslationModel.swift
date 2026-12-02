@@ -5,7 +5,7 @@ import QyiCore
 @MainActor
 final class TranslationModel: ObservableObject {
     enum Phase: Equatable {
-        case idle, loading, result(String), error(String)
+        case idle, readingSelection, loading, result(String), error(String)
     }
 
     @Published var source = "" {
@@ -30,20 +30,25 @@ final class TranslationModel: ObservableObject {
     @Published private(set) var hasSelectionAccess = false
     @Published var usesServiceShortcut = false
 
-    private let client: HunyuanClient
-    private var request: Task<Void, Never>?
+    private let translateText: @Sendable (String, Direction) async throws -> String
+    private(set) var request: Task<Void, Never>?
 
-    init() {
+    convenience init() {
         let key = "anonymousDeviceID"
         let deviceID = UserDefaults.standard.string(forKey: key) ?? UUID().uuidString
         UserDefaults.standard.set(deviceID, forKey: key)
-        client = HunyuanClient(deviceID: deviceID)
+        let client = HunyuanClient(deviceID: deviceID)
+        self.init { text, direction in try await client.translate(text, direction: direction) }
+    }
+
+    init(translateText: @escaping @Sendable (String, Direction) async throws -> String) {
+        self.translateText = translateText
     }
 
     var direction: Direction { manualDirection ?? detectedDirection }
     var sourceLanguage: String { direction == .englishToChinese ? "英语" : "中文" }
     var targetLanguage: String { direction == .englishToChinese ? "简体中文" : "英语" }
-    var canTranslate: Bool { hasSourceText && phase != .loading }
+    var canTranslate: Bool { hasSourceText && phase != .loading && phase != .readingSelection }
 
     func translateIncoming(_ text: String?, fixedDirection: Direction? = nil, from origin: TextSource? = nil) {
         let input = text ?? ""
@@ -51,12 +56,11 @@ final class TranslationModel: ObservableObject {
         source = input
         if inputSource != origin { inputSource = origin }
         if manualDirection != fixedDirection { manualDirection = fixedDirection }
-        if direction != previousDirection { reset() }
+        if direction != previousDirection || phase == .readingSelection { reset() }
         guard hasSourceText else {
             phase = .error("没有读到文字，请在上方输入或粘贴原文。")
             return
         }
-        if case .result = phase { return }
         translate()
     }
 
@@ -68,7 +72,7 @@ final class TranslationModel: ObservableObject {
         let selectedDirection = direction
         request = Task {
             do {
-                let result = try await client.translate(input, direction: selectedDirection)
+                let result = try await translateText(input, selectedDirection)
                 guard !Task.isCancelled else { return }
                 phase = .result(result)
             } catch {
@@ -121,9 +125,18 @@ final class TranslationModel: ObservableObject {
         // Keep an unfinished draft. A new empty invocation replaces the previous translation.
         switch phase {
         case .result, .loading: source = ""
-        case .error: reset()
+        case .readingSelection, .error: reset()
         case .idle: break
         }
+    }
+
+    func beginSelectionRead() {
+        prepareForInput()
+        phase = .readingSelection
+    }
+
+    func endSelectionRead() {
+        if phase == .readingSelection { reset() }
     }
 
     private func reset() {

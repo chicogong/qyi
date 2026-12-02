@@ -24,10 +24,6 @@ actor SelectedTextReader {
             if attribute(kAXSubroleAttribute, of: element) as? String == kAXSecureTextFieldSubrole {
                 return .unavailable
             }
-            let selectedText = attribute(kAXSelectedTextAttribute, of: element) as? String
-            if let text = selectedText, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return .text(text)
-            }
             var emptyRange = false
             if let range = attribute(kAXSelectedTextRangeAttribute, of: element),
                CFGetTypeID(range) == AXValueGetTypeID() {
@@ -44,6 +40,9 @@ actor SelectedTextReader {
                let text = string(for: markers, using: "AXStringForTextMarkerRange", on: element) {
                 return .text(text)
             }
+            // Some editors update their live range before their AXSelectedText string.
+            let selectedText = attribute(kAXSelectedTextAttribute, of: element)
+            if !emptyRange, let text = nonempty(selectedText) { return .text(text) }
             if (emptyRange || selectedText != nil), let focusedElement, CFEqual(element, focusedElement),
                let role = attribute(kAXRoleAttribute, of: element) as? String,
                role == kAXTextFieldRole || role == kAXTextAreaRole || role == kAXComboBoxRole {
