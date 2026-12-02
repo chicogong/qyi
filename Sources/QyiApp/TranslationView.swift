@@ -1,4 +1,5 @@
 import SwiftUI
+import QyiCore
 
 extension Notification.Name {
     static let focusTranslationSource = Notification.Name("QyiFocusTranslationSource")
@@ -27,9 +28,35 @@ struct TranslationView: View {
         scheme == .dark ? Color(red: 0.48, green: 0.83, blue: 0.76) : Color(red: 0.10, green: 0.39, blue: 0.35)
     }
 
+    private var sourceCaption: String {
+        switch model.inputSource {
+        case .selection: "来自选区"
+        case .clipboard: "来自剪贴板"
+        case nil: "回车翻译 · ⇧↩ 换行"
+        }
+    }
+
     var body: some View {
         GeometryReader { window in
-            content(windowHeight: window.size.height)
+            VStack(alignment: .leading, spacing: 0) {
+                sourceHeader
+                TextEditor(text: $model.source)
+                    .scrollContentBackground(.hidden)
+                    .focused($editingSource)
+                    .accessibilityLabel("原文")
+                    .font(.system(size: 16))
+                    .padding(.top, 5)
+                    .padding(.horizontal, -5)
+                    .frame(height: 58)
+
+                resultCard(windowHeight: window.size.height)
+                    .padding(.top, 6)
+
+                footer.padding(.top, 8)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 9)
+            .padding(.bottom, 10)
         }
         .frame(minWidth: 335, minHeight: 218)
         .onPreferenceChange(OutputMeasurementKey.self, perform: fitOutput)
@@ -37,40 +64,36 @@ struct TranslationView: View {
         .onReceive(NotificationCenter.default.publisher(for: .focusTranslationSource)) { _ in editingSource = true }
     }
 
-    private func content(windowHeight: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(model.sourceLanguage).font(.headline)
-                Text("回车翻译 · ⇧↩ 换行")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if model.manualDirection != nil {
-                    Button("恢复自动", action: model.resumeAutomaticDirection)
-                        .font(.caption)
-                        .buttonStyle(.link)
-                        .help("根据当前原文重新判断翻译方向")
-                }
-                Button(action: model.swap) {
-                    Image(systemName: "arrow.up.arrow.down").frame(width: 24, height: 20)
-                }
-                .buttonStyle(.plain)
+    private var sourceHeader: some View {
+        HStack(spacing: 8) {
+            Text(model.sourceLanguage).font(.headline)
+            Text(sourceCaption)
+                .font(.caption)
                 .foregroundStyle(.secondary)
-                .help("交换原文和译文")
-                .accessibilityLabel("交换语言")
+                .lineLimit(1)
+                .accessibilityIdentifier("sourceOrigin")
+            Spacer()
+            if model.manualDirection != nil {
+                Button("恢复自动", action: model.resumeAutomaticDirection)
+                    .font(.caption)
+                    .buttonStyle(.link)
+                    .help("根据当前原文重新判断翻译方向")
             }
+            Button(action: model.swap) {
+                Image(systemName: "arrow.up.arrow.down")
+                    .frame(width: 24, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("交换原文和译文")
+            .accessibilityLabel("交换语言")
+        }
+        .frame(height: 21)
+    }
 
-            TextEditor(text: $model.source)
-                .scrollContentBackground(.hidden)
-                .focused($editingSource)
-                .accessibilityLabel("原文")
-                .font(.system(size: 16))
-                .padding(.top, 8)
-                .padding(.horizontal, -5)
-                .frame(height: 63)
-
-            Divider().padding(.vertical, 8)
-
+    private func resultCard(windowHeight: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(model.targetLanguage).font(.headline).foregroundStyle(ink)
                 Spacer()
@@ -86,14 +109,15 @@ struct TranslationView: View {
                     .accessibilityLabel(model.copied ? "已复制" : "复制译文")
                 }
             }
-            .frame(height: 20)
+            .frame(height: 18)
 
             GeometryReader { viewport in
                 ScrollView {
                     output
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 7)
+                        .padding(.top, 5)
+                        .padding(.bottom, 2)
                         .background {
                             if case let .result(text) = model.phase {
                                 GeometryReader { body in
@@ -105,39 +129,27 @@ struct TranslationView: View {
                         }
                 }
             }
-            .frame(minHeight: 38, maxHeight: .infinity)
-
-            HStack {
-                Text(model.shortcut.map { "\($0.label)  " + (model.usesServiceShortcut ? "翻译选词" : "快捷翻译") } ?? "从菜单栏翻译")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if !model.hasSelectionAccess, !model.usesServiceShortcut {
-                    Button("启用选词", action: requestAccess)
-                        .buttonStyle(.link)
-                        .font(.caption)
-                        .help("允许轻译读取前台应用的选中文字")
-                }
-                Spacer()
-                Button("翻译", action: model.translate)
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .buttonStyle(.borderedProminent)
-                    .tint(ink)
-                    .disabled(!model.canTranslate)
-                    .help("回车翻译，Shift + 回车换行")
-            }
-            .padding(.top, 6)
+            .frame(minHeight: 32)
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 14)
-        .padding(.bottom, 12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(ink.opacity(scheme == .dark ? 0.09 : 0.055))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(ink.opacity(0.16), lineWidth: 0.75)
+                .allowsHitTesting(false)
+        }
     }
 
     @ViewBuilder private var output: some View {
         switch model.phase {
         case .idle:
-            Text("译文").foregroundStyle(.tertiary).accessibilityHidden(true)
+            Text("译文").foregroundStyle(.secondary).accessibilityHidden(true)
         case .loading:
-            HStack(spacing: 8) {
+            HStack(spacing: 7) {
                 ProgressView().controlSize(.small)
                 Text("正在翻译…").foregroundStyle(.secondary)
             }
@@ -149,6 +161,27 @@ struct TranslationView: View {
                 .accessibilityIdentifier("translation")
         case let .error(message):
             Text(message).foregroundStyle(.red).textSelection(.enabled)
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Text(model.shortcut.map { "\($0.label)  " + (model.usesServiceShortcut ? "翻译选词" : "快捷翻译") } ?? "从菜单栏翻译")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if !model.hasSelectionAccess, !model.usesServiceShortcut {
+                Button("启用选词", action: requestAccess)
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    .help("允许轻译读取前台应用的选中文字")
+            }
+            Spacer()
+            Button("翻译", action: model.translate)
+                .keyboardShortcut(.return, modifiers: .command)
+                .buttonStyle(.borderedProminent)
+                .tint(ink)
+                .disabled(!model.canTranslate)
+                .help("回车翻译，Shift + 回车换行")
         }
     }
 }

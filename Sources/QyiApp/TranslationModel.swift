@@ -12,11 +12,16 @@ final class TranslationModel: ObservableObject {
         didSet {
             guard oldValue != source else { return }
             reset()
+            if inputSource != nil { inputSource = nil }
             let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty { manualDirection = nil }
-            detectedDirection = .inferred(from: trimmed)
+            hasSourceText = !trimmed.isEmpty
+            if !hasSourceText, manualDirection != nil { manualDirection = nil }
+            let direction = Direction.inferred(from: trimmed)
+            if direction != detectedDirection { detectedDirection = direction }
         }
     }
+    @Published private(set) var inputSource: TextSource?
+    private var hasSourceText = false
     @Published private var detectedDirection = Direction.englishToChinese
     @Published private(set) var manualDirection: Direction?
     @Published private(set) var phase = Phase.idle
@@ -38,15 +43,16 @@ final class TranslationModel: ObservableObject {
     var direction: Direction { manualDirection ?? detectedDirection }
     var sourceLanguage: String { direction == .englishToChinese ? "英语" : "中文" }
     var targetLanguage: String { direction == .englishToChinese ? "简体中文" : "英语" }
-    var canTranslate: Bool { !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && phase != .loading }
+    var canTranslate: Bool { hasSourceText && phase != .loading }
 
-    func translateIncoming(_ text: String?, fixedDirection: Direction? = nil) {
+    func translateIncoming(_ text: String?, fixedDirection: Direction? = nil, from origin: TextSource? = nil) {
         let input = text ?? ""
         let previousDirection = direction
         source = input
-        manualDirection = fixedDirection
+        if inputSource != origin { inputSource = origin }
+        if manualDirection != fixedDirection { manualDirection = fixedDirection }
         if direction != previousDirection { reset() }
-        guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard hasSourceText else {
             phase = .error("没有读到文字，请在上方输入或粘贴原文。")
             return
         }
@@ -111,6 +117,7 @@ final class TranslationModel: ObservableObject {
     }
 
     func prepareForInput() {
+        if inputSource != nil { inputSource = nil }
         // Keep an unfinished draft. A new empty invocation replaces the previous translation.
         switch phase {
         case .result, .loading: source = ""
@@ -122,7 +129,7 @@ final class TranslationModel: ObservableObject {
     private func reset() {
         request?.cancel()
         request = nil
-        phase = .idle
-        copied = false
+        if phase != .idle { phase = .idle }
+        if copied { copied = false }
     }
 }

@@ -56,6 +56,14 @@ public actor HunyuanClient {
 
     private struct ServiceError: Decodable { let message: String? }
 
+    private struct RecentTranslation {
+        let text: String
+        let direction: Direction
+        let result: String
+    }
+
+    private var recent: [RecentTranslation] = []
+    static let cacheLimit = 16
     private let deviceID: String
     private let transport: Transport
     private var cached: Credentials?
@@ -76,8 +84,18 @@ public actor HunyuanClient {
         guard !text.isEmpty else { throw TranslationError.empty }
         guard text.unicodeScalars.count <= Self.characterLimit else { throw TranslationError.tooLong }
         let resolved = direction ?? .inferred(from: text)
+        try Task.checkCancellation()
+        if let hit = recent.last(where: { $0.text == text && $0.direction == resolved }) { return hit.result }
         let body = TranslationBody(sourceText: text, sourceLanguage: resolved.sourceCode, targetLanguage: resolved.targetCode)
-        return try await translate(body, canRenew: true)
+        let result = try await translate(body, canRenew: true)
+        try Task.checkCancellation()
+        if result.utf8.count <= 65_536 {
+            // Concurrent requests may finish with the same key. Keep only one entry.
+            recent.removeAll { $0.text == text && $0.direction == resolved }
+            if recent.count == Self.cacheLimit { recent.removeFirst() }
+            recent.append(RecentTranslation(text: text, direction: resolved, result: result))
+        }
+        return result
     }
 
     private func translate(_ body: TranslationBody, canRenew: Bool) async throws -> String {

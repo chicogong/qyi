@@ -3,10 +3,6 @@ import AppKit
 import Carbon.HIToolbox
 import QyiCore
 
-enum SourceSelection: Equatable, Sendable {
-    case text(String), none, permissionNeeded, unavailable
-}
-
 actor SelectedTextReader {
     func read(from pid: pid_t, allowCopy: Bool = true) -> SourceSelection {
         guard AXIsProcessTrusted() else { return .permissionNeeded }
@@ -20,22 +16,25 @@ actor SelectedTextReader {
         let deadline = ProcessInfo.processInfo.systemUptime + 0.45
         var current = axElement(focus)
         var knownRange: CFRange?
-        var reportsEmptyText = false
+        var focusedCaret = false
+        let focusedElement = current
         // Web views can expose the selection on the enclosing document.
         while let element = current {
             guard !Task.isCancelled, ProcessInfo.processInfo.systemUptime < deadline else { return .unavailable }
             if attribute(kAXSubroleAttribute, of: element) as? String == kAXSecureTextFieldSubrole {
                 return .unavailable
             }
-            if let text = attribute(kAXSelectedTextAttribute, of: element) as? String {
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .text(text) }
-                reportsEmptyText = true
+            let selectedText = attribute(kAXSelectedTextAttribute, of: element) as? String
+            if let text = selectedText, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return .text(text)
             }
+            var emptyRange = false
             if let range = attribute(kAXSelectedTextRangeAttribute, of: element),
                CFGetTypeID(range) == AXValueGetTypeID() {
                 var selected = CFRange()
                 if AXValueGetValue(range as! AXValue, .cfRange, &selected) {
                     if knownRange == nil || selected.length > 0 { knownRange = selected }
+                    emptyRange = selected.length == 0
                     if selected.length > 0, let text = string(for: range, using: kAXStringForRangeParameterizedAttribute, on: element) {
                         return .text(text)
                     }
@@ -45,13 +44,21 @@ actor SelectedTextReader {
                let text = string(for: markers, using: "AXStringForTextMarkerRange", on: element) {
                 return .text(text)
             }
+            if (emptyRange || selectedText != nil), let focusedElement, CFEqual(element, focusedElement),
+               let role = attribute(kAXRoleAttribute, of: element) as? String,
+               role == kAXTextFieldRole || role == kAXTextAreaRole || role == kAXComboBoxRole {
+                focusedCaret = true
+            }
             guard let parent = axElement(attribute(kAXParentAttribute, of: element)),
                   !CFEqual(parent, app), !CFEqual(parent, element) else { break }
             current = parent
         }
-        if knownRange?.length == 0 || (knownRange == nil && reportsEmptyText) { return .none }
-        guard allowCopy else { return .none }
-        return copySelection(from: app, knownSelection: (knownRange?.length ?? 0) > 0)
+        let hasRange = (knownRange?.length ?? 0) > 0
+        // A caret in the focused editor is authoritative. A web container's empty
+        // AXSelectedText can coexist with a real selection in its document.
+        if focusedCaret && !hasRange { return .none }
+        guard allowCopy else { return hasRange ? .unavailable : .none }
+        return copySelection(from: app, knownSelection: hasRange)
     }
 
     private func copySelection(from app: AXUIElement, knownSelection: Bool) -> SourceSelection {

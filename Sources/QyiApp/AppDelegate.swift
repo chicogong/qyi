@@ -1,15 +1,14 @@
 import AppKit
 @preconcurrency import ApplicationServices
 import Carbon.HIToolbox
-import ServiceManagement
 import SwiftUI
 import QyiCore
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    private let model = TranslationModel()
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let model = TranslationModel()
     private var panel: TranslationPanel!
-    private var statusItem: NSStatusItem!
+    var statusItem: NSStatusItem!
     private var previousApp: NSRunningApplication?
     private var selectionTask: Task<Void, Never>?
     private var accessCheck: Task<Void, Never>?
@@ -47,11 +46,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func sourceAppActivated(_ notification: Notification) {
         // A Services invocation can activate the receiver before it delivers the selected text.
+        let leavingSettings = previousApp?.bundleIdentifier == "com.apple.systempreferences"
         if let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
            app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             previousApp = app
         }
-        refreshSelectionAccess()
+        if leavingSettings { refreshSelectionAccess() }
     }
 
     private func buildPanel() {
@@ -73,108 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.restoreReadingFrame()
     }
 
-    private func menuItem(_ title: String, action: Selector, key: String = "") -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-        item.target = self
-        return item
-    }
-
-    private func buildMenus() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = StatusIcon.make()
-        statusItem.button?.toolTip = "轻译"
-        updateStatusMenu()
-
-        // An accessory app still needs an Edit menu for standard text shortcuts.
-        let main = NSMenu()
-        let application = NSMenu()
-        main.addItem(withTitle: "轻译", action: nil, keyEquivalent: "").submenu = application
-        let services = NSMenu()
-        application.addItem(withTitle: "服务", action: nil, keyEquivalent: "").submenu = services
-        NSApp.servicesMenu = services
-        application.addItem(menuItem("关闭窗口", action: #selector(hidePanel), key: "w"))
-        application.addItem(menuItem("退出轻译", action: #selector(quit), key: "q"))
-        let edit = NSMenu(title: "编辑")
-        main.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = edit
-        edit.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
-        let redo = edit.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
-        redo.keyEquivalentModifierMask = [.command, .shift]
-        edit.addItem(.separator())
-        edit.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        NSApp.mainMenu = main
-    }
-
-    private func updateStatusMenu() {
-        let menu = NSMenu()
-        menu.addItem(menuItem("打开轻译", action: #selector(showPanel)))
-        let selection = menuItem("快捷翻译", action: #selector(translateFromShortcut), key: model.shortcut?.key ?? "")
-        selection.keyEquivalentModifierMask = model.shortcut?.modifiers ?? []
-        menu.addItem(selection)
-        menu.addItem(menuItem("翻译剪贴板", action: #selector(translateClipboard)))
-        menu.addItem(menuItem("仅用系统服务选词", action: #selector(toggleServiceShortcut)))
-        menu.addItem(menuItem("允许读取其他应用的选区…", action: #selector(requestSelectionAccess)))
-        let options = NSMenu()
-        for choice in TranslationShortcut.allCases {
-            let item = menuItem(choice.label, action: #selector(changeShortcut(_:)))
-            item.representedObject = choice.rawValue
-            item.state = choice == model.shortcut ? .on : .off
-            options.addItem(item)
-        }
-        let title = model.shortcut == nil ? "选择可用快捷键" : "翻译快捷键"
-        menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = options
-        menu.addItem(menuItem("登录时启动", action: #selector(toggleLoginItem)))
-        menu.addItem(menuItem("在系统设置中允许轻译…", action: #selector(openLoginSettings)))
-        menu.addItem(.separator())
-        menu.addItem(menuItem("退出轻译", action: #selector(quit), key: "q"))
-        menu.delegate = self
-        menuNeedsUpdate(menu)
-        statusItem.menu = menu
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        refreshSelectionAccess()
-        menu.items.first { $0.action == #selector(requestSelectionAccess) }?.isHidden = model.hasSelectionAccess
-        let serviceOnly = menu.items.first { $0.action == #selector(toggleServiceShortcut) }
-        serviceOnly?.isHidden = model.hasSelectionAccess || preferredShortcut != .commandShiftE
-        serviceOnly?.state = model.usesServiceShortcut ? .on : .off
-        let status = SMAppService.mainApp.status
-        let item = menu.items.first { $0.action == #selector(toggleLoginItem) }
-        switch status {
-        case .enabled: item?.state = .on
-        case .requiresApproval: item?.state = .mixed
-        default: item?.state = .off
-        }
-        menu.items.first { $0.action == #selector(openLoginSettings) }?.isHidden = status != .requiresApproval
-    }
-
-    @objc private func toggleLoginItem() {
-        let service = SMAppService.mainApp
-        do {
-            switch service.status {
-            case .enabled, .requiresApproval:
-                try service.unregister()
-            default:
-                try service.register()
-                if service.status == .requiresApproval { openLoginSettings() }
-            }
-        } catch {
-            if service.status == .requiresApproval {
-                openLoginSettings()
-            } else {
-                let alert = NSAlert()
-                alert.messageText = "未能更改登录启动设置"
-                alert.informativeText = error.localizedDescription
-                alert.runModal()
-            }
-        }
-    }
-
-    @objc private func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
-
-    private var preferredShortcut: TranslationShortcut {
+    var preferredShortcut: TranslationShortcut {
         UserDefaults.standard.string(forKey: shortcutKey).flatMap(TranslationShortcut.init(rawValue:)) ?? .commandShiftE
     }
 
@@ -193,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return true
     }
 
-    @objc private func toggleServiceShortcut() {
+    @objc func toggleServiceShortcut() {
         let defaults = UserDefaults.standard
         let previous = defaults.object(forKey: clipboardOnlyKey) as? Bool
         // This existing preference is false when the user explicitly chooses the text-only service.
@@ -214,14 +113,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.runModal()
     }
 
-    @objc private func changeShortcut(_ sender: NSMenuItem) {
+    @objc func changeShortcut(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let choice = TranslationShortcut(rawValue: raw) else { return }
         guard configureShortcut(choice) else { showShortcutConflict(choice); return }
         UserDefaults.standard.set(raw, forKey: shortcutKey)
         updateStatusMenu()
     }
 
-    @objc private func showPanel() {
+    @objc func showPanel() {
         selectionTask?.cancel()
         selectionTask = nil
         if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
@@ -232,21 +131,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NotificationCenter.default.post(name: .focusTranslationSource, object: nil)
     }
 
-    @objc private func translateClipboard() {
-        if let text = TranslationClipboard.text(from: .general) {
-            showPanel()
-            model.translateIncoming(text)
-        } else {
-            openForInput()
+    @objc func translateClipboard() { present(.none) }
+
+    private func present(_ selection: SourceSelection, fixedDirection: Direction? = nil) {
+        let input = ShortcutInput.resolve(selection) { TranslationClipboard.text(from: .general) }
+        showPanel()
+        switch input {
+        case let .text(text, origin):
+            model.translateIncoming(text, fixedDirection: fixedDirection, from: origin)
+        case .manual:
+            model.prepareForInput()
         }
     }
 
-    private func openForInput() {
-        model.prepareForInput()
-        showPanel()
-    }
-
-    private func refreshSelectionAccess() {
+    func refreshSelectionAccess() {
         let granted = AXIsProcessTrusted()
         guard model.hasSelectionAccess != granted else { return }
         if granted { UserDefaults.standard.removeObject(forKey: clipboardOnlyKey) }
@@ -254,7 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         configureShortcut(preferredShortcut)
     }
 
-    @objc private func requestSelectionAccess() {
+    @objc func requestSelectionAccess() {
         refreshSelectionAccess()
         guard !model.hasSelectionAccess else { return }
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
@@ -273,7 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func translateFromShortcut() {
+    @objc func translateFromShortcut() {
         selectionTask?.cancel()
         refreshSelectionAccess()
         guard let front = NSWorkspace.shared.frontmostApplication else { translateClipboard(); return }
@@ -282,13 +180,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if (panel.firstResponder as? NSTextView)?.hasMarkedText() == true { return }
             if let editor = panel.firstResponder as? NSTextView,
                let range = Range(editor.selectedRange(), in: editor.string), !range.isEmpty {
-                model.translateIncoming(String(editor.string[range]))
+                present(.text(String(editor.string[range])))
             } else {
                 translateClipboard()
             }
             return
         }
-        guard model.hasSelectionAccess else { translateClipboard(); return }
+        guard model.hasSelectionAccess else { present(.permissionNeeded); return }
 
         let allowCopy = front.bundleIdentifier != "com.apple.finder"
         selectionTask = Task { [weak self, selectionReader] in
@@ -301,16 +199,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !Task.isCancelled, let front = NSWorkspace.shared.frontmostApplication,
               front.processIdentifier == pid || front.processIdentifier == ProcessInfo.processInfo.processIdentifier else { return }
         selectionTask = nil
-        switch selection {
-        case let .text(text):
-            showPanel()
-            model.translateIncoming(text)
-        case .none: translateClipboard()
-        case .permissionNeeded:
-            refreshSelectionAccess()
-            translateClipboard()
-        case .unavailable: openForInput()
-        }
+        if selection == .permissionNeeded { refreshSelectionAccess() }
+        present(selection)
     }
 
     private func fitOutput(_ measurement: OutputMeasurement?) {
@@ -328,12 +218,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             error.pointee = "请选择要翻译的文字。"
             return
         }
-        showPanel()
-        // Existing Services shortcuts named “轻译为中文” explicitly request Chinese.
-        model.translateIncoming(text, fixedDirection: userData == "automatic" ? nil : .englishToChinese)
+        // The legacy service explicitly requests Chinese.
+        present(.text(text), fixedDirection: userData == "automatic" ? nil : .englishToChinese)
     }
 
-    @objc private func hidePanel() {
+    @objc func hidePanel() {
         selectionTask?.cancel()
         selectionTask = nil
         let restoreFocus = NSApp.isActive
@@ -353,5 +242,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         previousApp = nil
     }
 
-    @objc private func quit() { NSApp.terminate(nil) }
+    @objc func quit() { NSApp.terminate(nil) }
 }

@@ -1,0 +1,62 @@
+# 开发轻译
+
+使用 Swift 6 和 Xcode Command Line Tools，最低部署版本为 macOS 13。工程由 Swift Package Manager 构建，仅依赖 Swift 和 macOS 系统框架。
+
+## 构建与运行
+
+在仓库根目录执行以下命令，按当前 Mac 的架构生成 `.build/轻译.app`。使用项目的 SwiftPM 脚本可以兼容升级后仍留有旧模块接口的 Command Line Tools。
+
+```sh
+./scripts/build.sh
+open .build/轻译.app
+```
+
+桌面回归使用安装到 `~/Applications/轻译.app` 的版本。安装脚本先校验应用签名，再退出该路径正在运行的旧版本、替换并打开新版。
+
+```sh
+swift scripts/install-local.swift
+```
+
+本机有 Apple Development 证书时，首次可用下面的命令选择签名身份。脚本只为本机安装副本签名，并记住该选择。以后直接运行安装脚本即可沿用同一身份。首次读取选区仍需用户在系统设置中授权。要恢复使用构建包自带的签名，将环境变量设为 `-` 再安装一次。
+
+```sh
+QYI_LOCAL_SIGN_IDENTITY='Apple Development: 你的证书名称' swift scripts/install-local.swift
+```
+
+公开安装包取自 `.build/轻译.app`。该目录由构建脚本使用 ad hoc 签名，本机安装脚本对它只读。
+
+```sh
+codesign --verify --strict .build/轻译.app
+ditto -c -k --keepParent --norsrc --noextattr .build/轻译.app .build/qyi-macOS-arm64.zip
+```
+
+## 代码从哪里读
+
+| 位置 | 职责 |
+| --- | --- |
+| `Sources/QyiApp/AppDelegate.swift`、`AppDelegate+Menus.swift` | 应用生命周期、原应用焦点、快捷键与系统服务入口。菜单和登录启动动作集中在扩展里 |
+| `Sources/QyiApp/SelectedTextReader.swift` | 从快捷键触发时的前台进程读取选区。优先获取选中文字或选区范围，必要时使用原应用的「复制」 |
+| `Sources/QyiCore/ShortcutInput.swift`、`TranslationClipboard.swift` | 决定原文来源。取得非空选区后直接返回，只有需要回退时才调用剪贴板读取函数。安全输入或被打断的复制会打开输入框 |
+| `Sources/QyiApp/TranslationModel.swift`、`TranslationView.swift`、`TranslationPanel.swift` | 管理草稿、在途请求、原文来源和浮窗。用译文的实际排版高度调整窗口 |
+| `Sources/QyiCore/HunyuanClient.swift`、`Direction.swift` | 方向识别、匿名会话、接口错误处理和内存缓存。按原文与方向复用成功结果，失败可重试 |
+| `Resources/Info.plist`、`scripts/build.sh` | 版本、系统服务声明、图标和应用打包 |
+
+## 测试
+
+```sh
+./scripts/swiftpm test --disable-xctest
+QYI_LIVE_TEST=1 ./scripts/swiftpm test --disable-xctest
+```
+
+第一条运行离线测试，覆盖选区优先级、剪贴板格式、方向识别、窗口尺寸、认证重试和缓存。第二条额外用两句固定样例访问混元，验证中英双向翻译。
+
+桌面回归应对实际安装的轻译按全局快捷键。选区和剪贴板使用不同的测试句，才能识别取错来源的情况。
+
+| 准备 | 预期 |
+| --- | --- |
+| 在 TextEdit 或浏览器中选中 `The blue cup is on the table.`，剪贴板预先放 `The red bicycle is next to the river.`，并启用辅助功能 | 显示「来自选区」，译文提到蓝色杯子，原剪贴板仍是红色自行车 |
+| 网页容器报告空选区，但「编辑 → 复制」仍可复制真实选中的文字 | 使用复制得到的选区，随后恢复原剪贴板及其格式。文本编辑器中只有插入光标时应走剪贴板回退 |
+| 取消选区，保留剪贴板测试句 | 显示「来自剪贴板」，译文提到红色自行车 |
+| 取消选区，剪贴板为空、只有空白或图片 | 原文框获得焦点，可直接输入并回车翻译 |
+| 用拼音输入，先确认候选字，再按回车 | 组字期间提示与拼音分开，确认上屏后才能提交翻译 |
+| 依次翻译短句、长文、短句 | 长译文区展开，达到屏幕上限后可滚动，换回短句后窗口收起 |

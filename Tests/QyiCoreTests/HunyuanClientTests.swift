@@ -142,3 +142,24 @@ func liveTranslationInBothDirections() async throws {
     let english = try await client.translate("月亮围绕地球运行。").lowercased()
     #expect(english.contains("moon") && english.contains("earth"))
 }
+
+@Test func repeatedTranslationUsesMemoryAndRespectsDirection() async throws {
+    let service = MockService([login, success, success, (200, #"{"translated_text":"reverse"}"#)])
+    let client = service.client()
+    _ = try await client.translate("Hello", direction: .englishToChinese)
+    _ = try await client.translate("Goodbye", direction: .englishToChinese)
+    #expect(try await client.translate("  Hello\n", direction: .englishToChinese) == "你好")
+    #expect(try await client.translate("Hello", direction: .chineseToEnglish) == "reverse")
+    #expect(await service.requests.count == 4)
+}
+
+@Test func boundedCacheEvictsOldTranslationsAndRetriesErrors() async throws {
+    let count = HunyuanClient.cacheLimit
+    let service = MockService([login, (429, #"{"message":"retry"}"#)] + Array(repeating: success, count: count + 2))
+    let client = service.client()
+    await #expect(throws: TranslationError.http(429, "retry")) { try await client.translate("entry 0") }
+    for i in 0...count { _ = try await client.translate("entry \(i)") }
+    _ = try await client.translate("entry \(count)")
+    _ = try await client.translate("entry 0")
+    #expect(await service.requests.count == count + 4)
+}
