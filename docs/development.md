@@ -23,11 +23,15 @@ swift scripts/install-local.swift
 QYI_LOCAL_SIGN_IDENTITY='Apple Development: 你的证书名称' swift scripts/install-local.swift
 ```
 
-公开安装包取自 `.build/轻译.app`。该目录由构建脚本使用 ad hoc 签名，本机安装脚本对它只读。
+公开安装包取自 `.build/轻译.app`。该目录由构建脚本使用 ad hoc 签名，本机安装脚本对它只读。打包时按可执行文件的实际架构命名。当前公开下载文件是 `qyi-macOS-arm64.zip`。
 
 ```sh
-codesign --verify --strict .build/轻译.app
-ditto -c -k --keepParent --norsrc --noextattr .build/轻译.app .build/qyi-macOS-arm64.zip
+qyi_app=.build/轻译.app
+qyi_arch=$(lipo -archs "$qyi_app/Contents/MacOS/Qyi")
+qyi_zip=".build/qyi-macOS-$qyi_arch.zip"
+codesign --verify --strict "$qyi_app"
+ditto -c -k --keepParent --norsrc --noextattr "$qyi_app" "$qyi_zip"
+shasum -a 256 "$qyi_zip"
 ```
 
 ## 代码从哪里读
@@ -62,3 +66,5 @@ QYI_LIVE_TEST=1 ./scripts/swiftpm test --disable-xctest
 | 取消选区，剪贴板为空、只有空白或图片 | 原文框获得焦点，可直接输入并回车翻译 |
 | 用拼音输入，先确认候选字，再按回车 | 组字期间提示与拼音分开，确认上屏后才能提交翻译 |
 | 依次翻译短句、长文、短句 | 长译文区展开，达到屏幕上限后可滚动，换回短句后窗口收起 |
+
+历史版本的界面图随对应 GitHub Release 保存。补图时使用该版留存的实机截图，或从该版发布包运行应用补拍，并用公开下载地址核对图片和安装包。[v1.4.2 验收记录](v1.4.2-review.md)

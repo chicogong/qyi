@@ -1,13 +1,15 @@
 <p align="center"><img src="Resources/AppIcon.png" width="80" height="80" alt="轻译"></p>
 <h1 align="center">轻译 · qyi</h1>
 <p align="center">一款约 2 MB 的免费开源 Mac 菜单栏中英翻译工具。</p>
-<p align="center"><a href="https://github.com/chicogong/qyi/releases/latest">下载 Mac 客户端</a></p>
+<p align="center"><a href="https://github.com/chicogong/qyi/releases/latest/download/qyi-macOS-arm64.zip">下载 Apple 芯片版（ZIP）</a> · <a href="https://github.com/chicogong/qyi/releases">版本记录与截图</a></p>
 
 <p align="center"><img src="docs/translation.png" width="480" alt="轻译浮窗显示从选区取得的英文和简体中文译文"></p>
 
 ## 安装
 
-下载 `qyi-macOS-arm64.zip`，解压，把「轻译」移入「应用程序」并打开。支持 Apple 芯片和 macOS 13 或更新版本。看到菜单栏的折角气泡 <img src="docs/menu-bar.png" width="22" height="22" alt="菜单栏图标"> 后，即可使用 **⌘⇧E**。[下载最新版本](https://github.com/chicogong/qyi/releases/latest)
+适用于搭载 Apple 芯片、运行 macOS 13 或更新版本的 Mac。解压下载的 ZIP，把「轻译」移入「应用程序」并打开。看到菜单栏的折角气泡 <img src="docs/menu-bar.png" width="22" height="22" alt="菜单栏图标"> 后，即可使用 **⌘⇧E**。
+
+公开安装包使用 ad hoc 签名，未经过 Apple 公证。首次打开时若出现开发者验证提示，可参阅系统说明。[Apple 支持](https://support.apple.com/zh-cn/102445)
 
 ## 一个快捷键，三种用法
 
@@ -42,7 +44,7 @@
 
 只有主动触发翻译时才读取文字。部分应用通过「复制」提供选区，轻译会在取词后恢复原剪贴板及其格式。设备编号、快捷键和窗口位置保存在本机。每次运行最多在内存中缓存 16 条成功译文，退出即清空。
 
-公开下载包使用本地签名，未经过 Apple 公证。更新后，macOS 可能要求重新允许辅助功能。自行构建和使用固定本机签名的步骤见开发文档。[开发文档](docs/development.md) · [Apple 签名说明](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)
+更新公开安装包后，macOS 可能要求重新允许辅助功能。开发文档包含源码构建、测试和使用固定本机签名的步骤。[开发文档](docs/development.md) · [v1.4.2 收尾验收](docs/v1.4.2-review.md)
 
 ## 许可与免责声明
 
