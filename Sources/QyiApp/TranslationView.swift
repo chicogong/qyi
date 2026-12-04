@@ -6,8 +6,9 @@ extension Notification.Name {
 }
 
 struct OutputMeasurement: Equatable {
-    let text: String
-    let idealHeight: CGFloat
+    enum Sizing: Equatable { case compact, reserve, fit(CGFloat) }
+    let requestID: UUID
+    let sizing: Sizing
 }
 
 private struct OutputMeasurementKey: PreferenceKey {
@@ -97,6 +98,14 @@ struct TranslationView: View {
             HStack {
                 Text(model.targetLanguage).font(.headline).foregroundStyle(ink)
                 Spacer()
+                if model.canLookUp {
+                    Button(lookupLabel, action: model.toggleLookup)
+                        .font(.caption)
+                        .buttonStyle(.link)
+                        .tint(ink)
+                        .disabled(model.lookupState == .loading)
+                        .accessibilityIdentifier("lookupWord")
+                }
                 if case .result = model.phase {
                     Button(action: model.copyResult) {
                         Label(model.copied ? "已复制" : "复制", systemImage: model.copied ? "checkmark" : "doc.on.doc")
@@ -104,7 +113,6 @@ struct TranslationView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(ink)
-                    .keyboardShortcut("c", modifiers: [.command, .shift])
                     .help("复制译文（⇧⌘C）")
                     .accessibilityLabel(model.copied ? "已复制" : "复制译文")
                 }
@@ -119,12 +127,9 @@ struct TranslationView: View {
                         .padding(.top, 5)
                         .padding(.bottom, 2)
                         .background {
-                            if case let .result(text) = model.phase {
-                                GeometryReader { body in
-                                    Color.clear.preference(key: OutputMeasurementKey.self, value: OutputMeasurement(
-                                        text: text, idealHeight: windowHeight + body.size.height - viewport.size.height
-                                    ))
-                                }
+                            GeometryReader { body in
+                                Color.clear.preference(key: OutputMeasurementKey.self, value:
+                                    measurement(height: windowHeight + body.size.height - viewport.size.height))
                             }
                         }
                 }
@@ -144,23 +149,55 @@ struct TranslationView: View {
         }
     }
 
-    @ViewBuilder private var output: some View {
+    private func measurement(height: CGFloat) -> OutputMeasurement? {
+        let sizing: OutputMeasurement.Sizing
         switch model.phase {
-        case .idle:
+        case .streaming: sizing = .reserve
+        case .result, .incomplete: sizing = .fit(height)
+        case .idle, .error: sizing = .compact
+        case .readingSelection, .loading: return nil
+        }
+        return OutputMeasurement(requestID: model.requestID, sizing: sizing)
+    }
+
+    private var lookupLabel: String {
+        switch model.lookupState {
+        case .open: "收起"
+        case .failed: "重试查词"
+        default: "查词"
+        }
+    }
+
+    @ViewBuilder private var output: some View {
+        if let text = model.phase.text {
+            VStack(alignment: .leading, spacing: 7) {
+                Text(verbatim: text)
+                    .font(.system(size: 17))
+                    .lineSpacing(3)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("translation")
+                if case let .incomplete(_, message) = model.phase {
+                    Text(message).font(.caption).foregroundStyle(.secondary)
+                }
+                switch model.lookupState {
+                case .closed: EmptyView()
+                case .loading: Text("正在查询释义…").font(.caption).foregroundStyle(.secondary)
+                case let .failed(message): Text(message).font(.caption).foregroundStyle(.secondary)
+                case .open:
+                    if let entry = model.entry {
+                        DictionaryView(entry: entry, showsExamples: model.showsExamples) { model.showsExamples.toggle() }
+                    }
+                }
+            }
+        } else if case .idle = model.phase {
             Text("译文").foregroundStyle(.secondary).accessibilityHidden(true)
-        case .readingSelection, .loading:
+        } else if case let .error(message) = model.phase {
+            Text(message).foregroundStyle(.red).textSelection(.enabled)
+        } else {
             HStack(spacing: 7) {
                 ProgressView().controlSize(.small)
                 Text(model.phase == .readingSelection ? "正在读取选区…" : "正在翻译…").foregroundStyle(.secondary)
             }
-        case let .result(text):
-            Text(verbatim: text)
-                .font(.system(size: 17))
-                .lineSpacing(3)
-                .textSelection(.enabled)
-                .accessibilityIdentifier("translation")
-        case let .error(message):
-            Text(message).foregroundStyle(.red).textSelection(.enabled)
         }
     }
 
@@ -183,5 +220,53 @@ struct TranslationView: View {
                 .disabled(!model.canTranslate)
                 .help("回车翻译，Shift + 回车换行")
         }
+    }
+}
+
+private struct DictionaryView: View {
+    let entry: DictionaryEntry
+    let showsExamples: Bool
+    let toggleExamples: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Divider()
+            if let pronunciation = entry.pronunciation {
+                Text(verbatim: pronunciation)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("音标 " + pronunciation)
+            }
+            ForEach(entry.senses.indices, id: \.self) { index in
+                let sense = entry.senses[index]
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if let pos = sense.partOfSpeech { Text(verbatim: pos).foregroundStyle(.secondary) }
+                    Text(verbatim: sense.definition)
+                }
+            }
+            if entry.senses.contains(where: { $0.example != nil }) {
+                Button(action: toggleExamples) {
+                    Label("例句", systemImage: showsExamples ? "chevron.down" : "chevron.right")
+                        .font(.caption)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("lookupExamples")
+                .accessibilityLabel(showsExamples ? "收起例句" : "展开例句")
+                if showsExamples {
+                    ForEach(entry.senses.indices, id: \.self) { index in
+                        if let pair = entry.senses[index].example {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: pair.sourceText)
+                                Text(verbatim: pair.translatedText).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.leading, 12)
+                        }
+                    }
+                }
+            }
+        }
+        .font(.system(size: 13))
+        .textSelection(.enabled)
     }
 }

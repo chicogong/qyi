@@ -6,8 +6,12 @@ import QyiCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = TranslationModel()
-    private var panel: TranslationPanel!
+    let model: TranslationModel
+
+    init(model: TranslationModel = TranslationModel()) {
+        self.model = model
+    }
+    private(set) var panel: TranslationPanel!
     var statusItem: NSStatusItem!
     private var previousApp: NSRunningApplication?
     private var selectionTask: Task<Void, Never>?
@@ -54,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if leavingSettings { refreshSelectionAccess() }
     }
 
-    private func buildPanel() {
+    func buildPanel() {
         let rect = NSRect(x: 0, y: 0, width: 480, height: 222)
         panel = TranslationPanel(contentRect: rect, styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
@@ -66,6 +70,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .canJoinAllApplications]
         panel.dismiss = { [weak self] in self?.hidePanel() }
         panel.submit = { [weak self] in self?.model.translate() }
+        panel.copyTranslation = { [weak self] in
+            guard let model = self?.model, case .result = model.phase else { return false }
+            model.copyResult()
+            return model.copied
+        }
         let view = TranslationView(model: model, requestAccess: requestSelectionAccess,
                                    fitOutput: { [weak self] size in self?.fitOutput(size) })
         panel.contentView = NSHostingView(rootView: view)
@@ -221,12 +230,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func fitOutput(_ measurement: OutputMeasurement?) {
-        guard let panel else { return }
-        if case let .result(text) = model.phase {
-            guard let measurement, measurement.text == text else { return }
-            panel.fitOutput(contentHeight: measurement.idealHeight, result: text)
-        } else if model.phase != .loading && model.phase != .readingSelection {
-            panel.fitOutput(contentHeight: nil, result: nil)
+        guard let panel, let measurement, measurement.requestID == model.requestID else { return }
+        switch (model.phase, measurement.sizing) {
+        case (.streaming, .reserve), (.result, .fit), (.incomplete, .fit), (.idle, .compact), (.error, .compact):
+            panel.fitOutput(measurement)
+        default: break
         }
     }
 

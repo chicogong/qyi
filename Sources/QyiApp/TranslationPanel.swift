@@ -5,6 +5,7 @@ import QyiCore
 final class TranslationPanel: NSPanel, NSWindowDelegate {
     var dismiss: (() -> Void)?
     var submit: (() -> Void)?
+    var copyTranslation: (() -> Bool)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
@@ -12,7 +13,10 @@ final class TranslationPanel: NSPanel, NSWindowDelegate {
     private var preferredFrame: NSRect = .zero
     private var lastAutomaticFrame: NSRect?
     private var applyingFrame = false
-    private var displayedResult: String?
+    private var displayedRequest: UUID?
+    private var reserved = false
+    private var finishedStream = false
+    private var readerScrolled = false
     private var manuallySized = false
 
     private var compactHeight: CGFloat {
@@ -42,11 +46,31 @@ final class TranslationPanel: NSPanel, NSWindowDelegate {
         delegate = self
     }
 
-    func fitOutput(contentHeight: CGFloat?, result: String?) {
-        if result != displayedResult { manuallySized = false }
-        displayedResult = result
+    func fitOutput(_ measurement: OutputMeasurement) {
+        if displayedRequest != measurement.requestID {
+            displayedRequest = measurement.requestID
+            manuallySized = false
+            reserved = false
+            finishedStream = false
+            readerScrolled = false
+        }
         guard !preferredFrame.isEmpty, !inLiveResize, !manuallySized, let screen = screen ?? NSScreen.main else { return }
-        let ideal = contentHeight.map { frameRect(forContentRect: NSRect(x: 0, y: 0, width: frame.width, height: $0)).height }
+        let ideal: CGFloat?
+        switch measurement.sizing {
+        case .compact: ideal = nil
+        case .reserve:
+            guard !reserved else { return }
+            reserved = true
+            let lineHeight = NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: 17)) + 3
+            ideal = max(frame.height, compactHeight + 5 * lineHeight)
+        case let .fit(height):
+            if reserved {
+                guard !finishedStream else { return }
+                finishedStream = true
+                guard !readerScrolled, !hasScrolledResult(in: contentView) else { return }
+            }
+            ideal = frameRect(forContentRect: NSRect(x: 0, y: 0, width: frame.width, height: height)).height
+        }
         let target = ReadingPanelLayout.frame(anchor: preferredFrame, compactHeight: compactHeight,
                                              fittingHeight: ideal, visible: screen.visibleFrame)
         guard abs(target.height - frame.height) > 1 || abs(target.width - frame.width) > 1
@@ -55,6 +79,17 @@ final class TranslationPanel: NSPanel, NSWindowDelegate {
         setFrame(target, display: true)
         lastAutomaticFrame = frame
         applyingFrame = false
+    }
+
+    private func hasScrolledResult(in view: NSView?) -> Bool {
+        guard let view else { return false }
+        if let scroll = view as? NSScrollView, !(scroll.documentView is NSTextView),
+           let document = scroll.documentView {
+            let visible = scroll.documentVisibleRect
+            let offset = document.isFlipped ? visible.minY - document.bounds.minY : document.bounds.maxY - visible.maxY
+            if offset > 1 { return true }
+        }
+        return view.subviews.contains { hasScrolledResult(in: $0) }
     }
 
     func windowDidMove(_ notification: Notification) {
@@ -89,7 +124,17 @@ final class TranslationPanel: NSPanel, NSWindowDelegate {
         return false
     }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if event.type == .keyDown, flags == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "c",
+           (firstResponder as? NSTextInputClient)?.hasMarkedText() != true, copyTranslation?() == true {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func sendEvent(_ event: NSEvent) {
+        if reserved, !finishedStream, event.type == .scrollWheel, event.scrollingDeltaY != 0 { readerScrolled = true }
         guard event.type == .keyDown, (firstResponder as? NSTextInputClient)?.hasMarkedText() != true else {
             super.sendEvent(event)
             return

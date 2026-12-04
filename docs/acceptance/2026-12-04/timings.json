@@ -1,0 +1,95 @@
+{
+  "date": "2026-12-04",
+  "timezone": "Asia/Singapore",
+  "source_scalars": 1030,
+  "origin": "Native text Services handler dispatch to first observed nonempty text or successful result. The system-wide keyboard and selection capture precede this interval. First and complete content views were captured.",
+  "sessions": "Cold process, empty translation cache and a fresh anonymous login per call on the same Mac and network using the same device identity. Alternating request order.",
+  "samples": [
+    {
+      "pair": 1,
+      "plain_first_s": 8.278,
+      "plain_complete_s": 8.278,
+      "live_first_s": 0.957,
+      "live_complete_s": 6.326
+    },
+    {
+      "pair": 2,
+      "plain_first_s": 6.68,
+      "plain_complete_s": 6.68,
+      "live_first_s": 0.825,
+      "live_complete_s": 2.854
+    },
+    {
+      "pair": 3,
+      "plain_first_s": 6.166,
+      "plain_complete_s": 6.166,
+      "live_first_s": 0.826,
+      "live_complete_s": 2.81
+    },
+    {
+      "pair": 4,
+      "plain_first_s": 2.978,
+      "plain_complete_s": 2.978,
+      "live_first_s": 0.852,
+      "live_complete_s": 2.867
+    },
+    {
+      "pair": 5,
+      "plain_first_s": 3.663,
+      "plain_complete_s": 3.663,
+      "live_first_s": 0.899,
+      "live_complete_s": 6.589
+    }
+  ],
+  "median": {
+    "plain_complete_s": 6.166,
+    "live_first_s": 0.852,
+    "live_complete_s": 2.867
+  },
+  "earlier_comparison": {
+    "window_width_pt": 350,
+    "samples": [
+      {
+        "pair": 1,
+        "plain_first_s": 2.855,
+        "plain_complete_s": 2.855,
+        "live_first_s": 1.075,
+        "live_complete_s": 10.5
+      },
+      {
+        "pair": 2,
+        "plain_first_s": 2.986,
+        "plain_complete_s": 2.986,
+        "live_first_s": 0.933,
+        "live_complete_s": 2.904
+      },
+      {
+        "pair": 3,
+        "plain_first_s": 2.794,
+        "plain_complete_s": 2.794,
+        "live_first_s": 0.874,
+        "live_complete_s": 2.894
+      },
+      {
+        "pair": 4,
+        "plain_first_s": 4.175,
+        "plain_complete_s": 4.175,
+        "live_first_s": 1.024,
+        "live_complete_s": 2.951
+      },
+      {
+        "pair": 5,
+        "plain_first_s": 2.781,
+        "plain_complete_s": 2.781,
+        "live_first_s": 0.948,
+        "live_complete_s": 6.8
+      }
+    ],
+    "median": {
+      "plain_complete_s": 2.855,
+      "live_first_s": 0.948,
+      "live_complete_s": 2.951
+    }
+  },
+  "window_width_pt": 480
+}

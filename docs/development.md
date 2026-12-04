@@ -42,7 +42,8 @@ shasum -a 256 "$qyi_zip"
 | `Sources/QyiApp/SelectedTextReader.swift` | 从快捷键触发时的前台进程读取选区。优先获取选中文字或选区范围，必要时使用原应用的「复制」 |
 | `Sources/QyiCore/ShortcutInput.swift`、`TranslationClipboard.swift` | 决定原文来源。取得非空选区后直接返回，只有需要回退时才调用剪贴板读取函数。安全输入或被打断的复制会打开输入框 |
 | `Sources/QyiApp/TranslationModel.swift`、`TranslationView.swift`、`TranslationPanel.swift` | 管理草稿、在途请求、原文来源和浮窗。用译文的实际排版高度调整窗口 |
-| `Sources/QyiCore/HunyuanClient.swift`、`Direction.swift` | 方向识别、匿名会话、接口错误处理和内存缓存。按原文与方向复用成功结果，失败可重试 |
+| `Sources/QyiCore/HunyuanClient.swift`、`Direction.swift` | 方向识别、匿名会话、请求回退和 16 条共享内存缓存。完整译文与词条各自命中 |
+| `Sources/QyiCore/DictionaryEntry.swift`、`TranslationEventStream.swift` | 解析词条内层 JSON 和 SSE 事件。正文首段直接显示，服务拒绝和流中断分别交给浮窗处理 |
 | `Resources/Info.plist`、`scripts/build.sh` | 版本、系统服务声明、图标和应用打包 |
 
 ## 测试
@@ -68,3 +69,28 @@ QYI_LIVE_TEST=1 ./scripts/swiftpm test --disable-xctest
 | 依次翻译短句、长文、短句 | 长译文区展开，达到屏幕上限后可滚动，换回短句后窗口收起 |
 
 历史版本的界面图随对应 GitHub Release 保存。补图时使用该版留存的实机截图，或从该版发布包运行应用补拍，并用公开下载地址核对图片和安装包。[v1.4.2 验收记录](v1.4.2-review.md)
+
+## 原生浮窗回放
+
+使用系统自带的 Swift 编译器，将候选版的 AppKit、SwiftUI 源文件与验收入口编译在同一可执行文件中。回放输入使用 176 个正文片段，包含停顿和延迟结束。以下命令在仓库根目录使用 zsh 执行，适用于当前 Xcode 构建系统的 SwiftPM 产物布局。
+
+```zsh
+./scripts/build.sh
+qyi_products=$(./scripts/swiftpm build -c release --show-bin-path)
+qyi_qa=.build/window-qa
+mkdir -p "$qyi_qa"
+qyi_sources=(Sources/QyiApp/*.swift)
+swiftc -parse-as-library -swift-version 6 -O -I "$qyi_products" "$qyi_products/QyiCore.o" \
+  ${qyi_sources:#*/main.swift} scripts/qa-stream.swift -o "$qyi_qa/replay"
+for qyi_theme in light dark; do
+  "$qyi_qa/replay" visual "$qyi_theme" "$qyi_qa/$qyi_theme"
+done
+for qyi_mode in manual scroll edge interactions; do
+  "$qyi_qa/replay" "$qyi_mode" light "$qyi_qa/$qyi_mode"
+done
+python3 scripts/check-stream-frames.py "$qyi_qa" "$qyi_qa/results"
+```
+
+`manual` 会在出字途中滚动并调整窗框，`scroll` 单独检查阅读位置，`edge` 使用靠近屏幕边缘的窄窗口。`interactions` 使用真实接口及受控单词检查原生按钮、例句、文本服务、剪贴板、复制和输入法组字。它会暂用系统剪贴板，结束时按剪贴板变更次数有条件地还原原内容。
+
+逐帧分析使用 Pillow 和 ffmpeg。它在固定位置检查已显示字形和卡片背景，并结合实际窗框事件生成视频及 JSON 报告。额外的 `live` 和 `plain` 模式接受一个含固定英文原文的 UTF-8 文件作为第四个参数，可比较流式和完整响应的首显与结束时间。全局快捷键和返回原应用的焦点需要在已解锁的桌面用实际应用复验。[候选验收记录](translation-experience-plan.md)

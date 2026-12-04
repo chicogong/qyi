@@ -163,3 +163,19 @@ func liveTranslationInBothDirections() async throws {
     _ = try await client.translate("entry 0")
     #expect(await service.requests.count == count + 4)
 }
+
+@Test func wordDetailsAreLazyAndCachedSeparatelyFromQuickTranslation() async throws {
+    let inner = #"{"is_word":true,"senses":[{"definition":"金融机构"}]}"#
+    let entryReply = String(decoding: try JSONEncoder().encode(["translated_text": inner]), as: UTF8.self)
+    let service = MockService([login, success, (200, entryReply)])
+    let client = service.client()
+    _ = try await client.translate("bank")
+    #expect(await service.requests.count == 2)
+    #expect(try await client.lookup("bank").senses.first?.definition == "金融机构")
+    _ = try await client.translate("bank")
+    _ = try await client.lookup("  bank ")
+    let requests = await service.requests
+    #expect(requests.count == 3)
+    #expect(try json(requests[1])["scene"] as? String == "web_selection")
+    #expect(try json(requests[2])["scene"] as? String == "web_selection_word")
+}
