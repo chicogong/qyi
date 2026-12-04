@@ -93,4 +93,12 @@ python3 scripts/check-stream-frames.py "$qyi_qa" "$qyi_qa/results"
 
 `manual` 会在出字途中滚动并调整窗框，`scroll` 单独检查阅读位置，`edge` 使用靠近屏幕边缘的窄窗口。`interactions` 使用真实接口及受控单词检查原生按钮、例句、文本服务、剪贴板、复制和输入法组字。它会暂用系统剪贴板，结束时按剪贴板变更次数有条件地还原原内容。
 
-逐帧分析使用 Pillow 和 ffmpeg。它在固定位置检查已显示字形和卡片背景，并结合实际窗框事件生成视频及 JSON 报告。额外的 `live` 和 `plain` 模式接受一个含固定英文原文的 UTF-8 文件作为第四个参数，可比较流式和完整响应的首显与结束时间。全局快捷键和返回原应用的焦点需要在已解锁的桌面用实际应用复验。[候选验收记录](translation-experience-plan.md)
+逐帧分析使用 Pillow 和 ffmpeg。它在固定位置检查已显示字形和卡片背景，并结合实际窗框事件生成视频及 JSON 报告。额外的 `live` 和 `plain` 模式接受一个含固定英文原文的 UTF-8 文件作为第四个参数，可比较流式和完整响应的首显与结束时间。
+
+在已解锁的 Mac 上验收键盘焦点时，使用以下命令分析刚采集的两组回放。任一外观在出字至完成期间丢失键盘焦点都会导致检查失败。
+
+```sh
+python3 scripts/check-stream-frames.py --require-key-window "$qyi_qa" "$qyi_qa/results"
+```
+
+跨应用复验使用实际候选包。从备忘录或 Codex 用 ⌘⇧E 送出选区，核对剪贴板保留，按 Esc 后在原文移动光标。录制真实接口时可用 ScreenCaptureKit 只采集轻译窗口，在浅色和深色系统外观各跑一次。全局按键至首段的耗时包含取词和浮窗显示。固定回放另记接口首段到窗口首显的时间。[候选桌面实测及录像](translation-experience-plan.md#已解锁桌面复验)

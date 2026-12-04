@@ -1,18 +1,22 @@
 """Inspect native 480-point QA captures and export the two replay clips (Pillow, ffmpeg)."""
+import argparse
 import csv
 import json
 import shutil
 import statistics
 import subprocess
-import sys
 from pathlib import Path
 
 from PIL import Image, ImageStat
 
 
-def verify(folder, destination, theme):
+def verify(folder, destination, theme, require_key_window=False):
     with (folder / "frames.csv").open() as source:
         rows = list(csv.DictReader(source))
+    if require_key_window:
+        reading = [row for row in rows if row["phase"] in ("stream", "done")]
+        if not reading or any(row["key"] != "1" for row in reading):
+            raise ValueError(f"{theme}: the panel must own keyboard focus while the translation is visible")
     paths = [folder / f"{i:04d}.png" for i in range(len(rows))]
     assert len(rows) > 40 and all(path.is_file() for path in paths)
     shade = 239 if theme == "light" else 41
@@ -98,8 +102,14 @@ def verify(folder, destination, theme):
 
 
 if __name__ == "__main__":
-    source, target = map(Path, sys.argv[1:3])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("target", type=Path)
+    parser.add_argument("--require-key-window", action="store_true",
+                        help="also verify keyboard focus throughout an unlocked desktop replay")
+    args = parser.parse_args()
+    source, target = args.source, args.target
     target.mkdir(parents=True,exist_ok=True)
-    results = {theme:verify(source/theme,target,theme) for theme in ("light","dark")}
+    results = {theme: verify(source/theme, target, theme, args.require_key_window) for theme in ("light", "dark")}
     (target/"visual.json").write_text(json.dumps(results,indent=2)+"\n")
     print(json.dumps(results,ensure_ascii=False))

@@ -1,0 +1,409 @@
+{
+  "verified_local_date": "2026-12-04 Asia/Singapore",
+  "candidate": {
+    "product": "轻译",
+    "version": "1.5.0",
+    "build": 10,
+    "app_source_revision": "2b2a27b",
+    "zip_sha256": "ee36b534ce2ec06155930dd0f1122e44b7514989be4c801e8d25e919bda01392",
+    "os": "macOS 27.2.1 arm64",
+    "swift": "6.4.2"
+  },
+  "swift": {
+    "core": 36,
+    "app": 8,
+    "live_bidirectional": true
+  },
+  "global_shortcut": {
+    "shortcut": "⌘⇧E",
+    "clipboard_sentinel": "The red bicycle is next to the river.",
+    "notes_body": [
+      {
+        "check": "global-selection",
+        "clipboardTextAndCustomTypePreserved": true,
+        "consecutiveOpenPanel": false,
+        "provenance": "来自选区",
+        "seconds": 0.221,
+        "source": "cup",
+        "translation": "杯子"
+      },
+      {
+        "check": "global-selection",
+        "clipboardTextAndCustomTypePreserved": true,
+        "consecutiveOpenPanel": true,
+        "provenance": "来自选区",
+        "seconds": 0.182,
+        "source": "umbrella",
+        "translation": "雨伞"
+      },
+      {
+        "check": "global-selection",
+        "clipboardTextAndCustomTypePreserved": true,
+        "consecutiveOpenPanel": true,
+        "provenance": "来自选区",
+        "seconds": 0.975,
+        "source": "bicycle",
+        "translation": "自行车"
+      },
+      {
+        "check": "escape-and-right-arrow",
+        "returnedTo": "com.apple.Notes",
+        "selectionCollapsed": true
+      }
+    ],
+    "codex_unsent_composer": [
+      {
+        "check": "global-selection",
+        "clipboardTextAndCustomTypePreserved": true,
+        "consecutiveOpenPanel": false,
+        "provenance": "来自选区",
+        "seconds": 0.213,
+        "source": "cup",
+        "surface": "Codex composer, unsent",
+        "translation": "杯子"
+      },
+      {
+        "check": "global-selection",
+        "clipboardTextAndCustomTypePreserved": true,
+        "consecutiveOpenPanel": true,
+        "provenance": "来自选区",
+        "seconds": 0.113,
+        "source": "umbrella",
+        "surface": "Codex composer, unsent",
+        "translation": "雨伞"
+      },
+      {
+        "check": "global-selection",
+        "clipboardTextAndCustomTypePreserved": true,
+        "consecutiveOpenPanel": true,
+        "provenance": "来自选区",
+        "seconds": 0.098,
+        "source": "bicycle",
+        "surface": "Codex composer, unsent",
+        "translation": "自行车"
+      },
+      {
+        "check": "escape-and-right-arrow",
+        "returnedTo": "com.openai.codex",
+        "selectionCollapsed": true
+      },
+      {
+        "check": "unsent-draft-cleared"
+      }
+    ],
+    "no_selection": [
+      {
+        "check": "clipboard-fallback",
+        "permissionIndicatorVisible": false,
+        "translation": "红色自行车在河边。"
+      },
+      {
+        "check": "empty-clipboard-focus",
+        "editor": "原文"
+      },
+      {
+        "check": "draft-preserved"
+      },
+      {
+        "check": "return-and-copy",
+        "translation": "猫"
+      }
+    ],
+    "replace_active_request": [
+      {
+        "check": "replace-inflight",
+        "newSource": "umbrella",
+        "oldWritebacks": 0,
+        "verifiedSamples": 34
+      }
+    ],
+    "escape_while_pending_or_streaming": [
+      {
+        "check": "escape-before-first-text",
+        "reopened": 0,
+        "sourceCursorRestored": true,
+        "visibilitySamples": 22
+      },
+      {
+        "check": "escape-during-stream",
+        "reopened": 0,
+        "sourceCursorRestored": true,
+        "visibilitySamples": 21
+      }
+    ]
+  },
+  "system_input_methods": {
+    "Apple Simplified Pinyin": [
+      {
+        "candidateWindows": 0,
+        "check": "pinyin-composing",
+        "inputSource": "com.apple.inputmethod.SCIM.ITABC",
+        "markedDisplay": "ni hao"
+      },
+      {
+        "check": "composition-return-consumed",
+        "committedText": "nihao"
+      },
+      {
+        "check": "candidate-space-shift-return-translate-copy",
+        "result": "Hello",
+        "source": "你好"
+      }
+    ],
+    "Tencent Pinyin": [
+      {
+        "candidateWindows": 1,
+        "check": "pinyin-composing",
+        "inputSource": "com.tencent.inputmethod.chatterfly.pinyin",
+        "markedDisplay": "ni'hao"
+      },
+      {
+        "check": "composition-return-consumed",
+        "committedText": "nihao"
+      },
+      {
+        "check": "candidate-space-shift-return-translate-copy",
+        "result": "Hello",
+        "source": "你好"
+      }
+    ],
+    "candidate_window_observation": "Apple used an inline preedit; the separate photographed candidate window belongs to Tencent."
+  },
+  "permissions": {
+    "system_access_off_separate_test_identity": [
+      {
+        "check": "clipboard-fallback",
+        "permissionIndicatorVisible": true,
+        "translation": "红色的自行车在河边。"
+      },
+      {
+        "check": "empty-clipboard-focus",
+        "editor": "原文"
+      }
+    ],
+    "system_text_service": "service supplied selection umbrella 来自选区 雨伞",
+    "signed_app_with_existing_grant": "Selected the Notes sample using the global shortcut after relaunch; see timing run 05.",
+    "same_running_process_tcc_grant": "Not exercised. Existing user consent was preserved."
+  },
+  "timing": {
+    "origin": "system-wide hotkey key-down immediately before event posting",
+    "first": "first nonempty translation seen through AX",
+    "complete": "complete result with the copy control visible",
+    "english_unicode_scalars": 1030,
+    "cold_candidate_process_each_run": true,
+    "runs": [
+      {
+        "run": "01",
+        "first_text_s": 0.944,
+        "complete_copyable_s": 9.09,
+        "text_updates_observed": 14,
+        "hidden_samples": 0,
+        "frame_changes_during_stream": 0
+      },
+      {
+        "run": "02 light recording",
+        "first_text_s": 1.142,
+        "complete_copyable_s": 4.057,
+        "text_updates_observed": 11,
+        "hidden_samples": 0,
+        "frame_changes_during_stream": 0
+      },
+      {
+        "run": "03 light repeat",
+        "first_text_s": 1.452,
+        "complete_copyable_s": 3.386,
+        "text_updates_observed": 5,
+        "hidden_samples": 0,
+        "frame_changes_during_stream": 0
+      },
+      {
+        "run": "04 dark recording",
+        "first_text_s": 1.162,
+        "complete_copyable_s": 3.929,
+        "text_updates_observed": 10,
+        "hidden_samples": 0,
+        "frame_changes_during_stream": 0
+      },
+      {
+        "run": "05 signed relaunch after denied-identity test",
+        "first_text_s": 0.943,
+        "complete_copyable_s": 3.891,
+        "text_updates_observed": 13,
+        "hidden_samples": 0,
+        "frame_changes_during_stream": 0
+      }
+    ],
+    "median_first_s": 1.142,
+    "median_complete_s": 3.929
+  },
+  "native_window_replay": {
+    "light": {
+      "samples": 163,
+      "effective_fps": 39.99,
+      "maximum_gap_ms": 27.6,
+      "median_interval_ms": 25.0,
+      "first_glyph_sample_s": 0.402,
+      "complete_sample_s": 3.777,
+      "cleared_frames": 0,
+      "card_color_flashes": 0,
+      "window_hidden_samples": 0,
+      "key_state_changes": 0,
+      "key_at_start": true,
+      "stream_frame_changes": 0,
+      "maximum_top_or_width_shift_pt": 0.0,
+      "preparation_resizes": 1,
+      "completion_resizes": 1,
+      "stream_resize_notifications": 0,
+      "stream_move_notifications": 0,
+      "stream_visibility_losses": 0,
+      "stream_key_resignations": 0,
+      "visible_text_publications": 22
+    },
+    "dark": {
+      "samples": 163,
+      "effective_fps": 39.99,
+      "maximum_gap_ms": 26.4,
+      "median_interval_ms": 25.0,
+      "first_glyph_sample_s": 0.378,
+      "complete_sample_s": 3.802,
+      "cleared_frames": 0,
+      "card_color_flashes": 0,
+      "window_hidden_samples": 0,
+      "key_state_changes": 0,
+      "key_at_start": true,
+      "stream_frame_changes": 0,
+      "maximum_top_or_width_shift_pt": 0.0,
+      "preparation_resizes": 1,
+      "completion_resizes": 1,
+      "stream_resize_notifications": 0,
+      "stream_move_notifications": 0,
+      "stream_visibility_losses": 0,
+      "stream_key_resignations": 0,
+      "visible_text_publications": 22
+    }
+  },
+  "real_window_recordings": {
+    "light": {
+      "compositor": "ScreenCaptureKit / signed candidate, single window",
+      "source": "Notes global shortcut",
+      "input_scalars": 1030,
+      "first_text_ax_seconds": 1.142,
+      "complete_copyable_ax_seconds": 4.057,
+      "final_characters": 290,
+      "observed_text_updates": 11,
+      "frame_size_changes_while_generating": 0,
+      "unexpected_foreground_samples": 0,
+      "hidden_window_samples": 0,
+      "capture_frames": 224,
+      "frames_after_first_prefix": 165,
+      "first_prefix_in_video_seconds": 1.062,
+      "decode_interval_seconds": 4.162,
+      "prefix_disappearances": 0,
+      "result_card_flashes": 0,
+      "complete_copy_and_escape": true,
+      "geometry_sample_count": 55,
+      "prefix_probe_pixels": [
+        28,
+        152,
+        64,
+        174
+      ],
+      "card_probe_pixels": [
+        221,
+        131,
+        245,
+        142
+      ],
+      "card_rgb": [
+        226,
+        232,
+        231
+      ],
+      "archived_video": {
+        "file": "desktop-light.mp4",
+        "frames": 224,
+        "prefix_disappearances": 0,
+        "card_flashes": 0,
+        "sha256": "470d585b1aa176217ea5b9a92fd5ce4bb6362d82cef831b7414eb32ba49e7c0d"
+      }
+    },
+    "dark": {
+      "compositor": "ScreenCaptureKit / signed candidate, single window",
+      "source": "Notes global shortcut",
+      "input_scalars": 1030,
+      "first_text_ax_seconds": 1.162,
+      "complete_copyable_ax_seconds": 3.929,
+      "final_characters": 295,
+      "observed_text_updates": 10,
+      "frame_size_changes_while_generating": 0,
+      "unexpected_foreground_samples": 0,
+      "hidden_window_samples": 0,
+      "capture_frames": 208,
+      "frames_after_first_prefix": 143,
+      "first_prefix_in_video_seconds": 1.152,
+      "decode_interval_seconds": 4.034,
+      "prefix_disappearances": 0,
+      "result_card_flashes": 0,
+      "complete_copy_and_escape": true,
+      "geometry_sample_count": 57,
+      "prefix_probe_pixels": [
+        28,
+        153,
+        64,
+        175
+      ],
+      "card_probe_pixels": [
+        222,
+        132,
+        246,
+        143
+      ],
+      "card_rgb": [
+        59,
+        66,
+        64
+      ],
+      "archived_video": {
+        "file": "desktop-dark.mp4",
+        "frames": 207,
+        "prefix_disappearances": 0,
+        "card_flashes": 0,
+        "sha256": "78d2d5b77e1ee28895d671675e8771c1542a3364cb6a7353cc253a522283ee1d"
+      }
+    }
+  },
+  "coverage_notes": [
+    "The three-word Codex sequence and the returned caret were verified in its unsent composer. A three-word run in a read-only conversation message was not established.",
+    "The four-second clips include one live request per appearance. The full reception range is reported independently for all five requests."
+  ],
+  "direct_api_recheck": {
+    "dictionary": {
+      "bank": {
+        "quick_translation": "银行",
+        "senses": 3,
+        "ipa": "bæŋk",
+        "bilingual_examples": 3,
+        "quick_s": 1.189,
+        "lookup_s": 5.617,
+        "cached_lookup_s": 6e-05
+      },
+      "charge": {
+        "quick_translation": "电荷",
+        "senses": 3,
+        "ipa": "tʃɑrdʒ",
+        "bilingual_examples": 3,
+        "quick_s": 0.915,
+        "lookup_s": 5.225,
+        "cached_lookup_s": 6e-05
+      }
+    },
+    "stream": {
+      "first_s": 0.566,
+      "last_body_s": 1.685,
+      "complete_s": 3.174,
+      "nonempty_chunks": 180,
+      "characters": 294,
+      "concatenation_matches_final": true
+    }
+  }
+}
