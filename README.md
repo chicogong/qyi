@@ -3,7 +3,7 @@
 <p align="center">一款约 2 MB 的免费开源 Mac 菜单栏中英翻译工具。</p>
 <p align="center"><a href="https://github.com/chicogong/qyi/releases/latest/download/qyi-macOS-arm64.zip">下载 Apple 芯片版（ZIP）</a> · <a href="https://github.com/chicogong/qyi/releases">版本记录与截图</a></p>
 
-<p align="center"><img src="docs/translation.png" width="480" alt="轻译浮窗显示从选区取得的英文和简体中文译文"></p>
+<p align="center"><img src="docs/translation.png" width="480" alt="轻译把选中的 bank 译为银行，并展开音标、河岸等义项及三个双语例句"></p>
 
 ## 安装
 
@@ -34,11 +34,12 @@
 | 手动输入 | **回车**翻译，**⇧↩** 换行。使用中文输入法时，先确认候选字，再回车翻译 |
 | 翻译方向 | 英文默认译为简体中文，中文译为英文。点右上角的 ⇅ 可交换方向，点「恢复自动」可重新识别 |
 | 复制译文 | 点「复制」或在浮窗中按 **⌘⇧C** |
-| 长文 | 译文区根据换行向下展开，最高约占屏幕可用高度的七成，剩余内容可以滚动阅读 |
+| 英文单词 | 先看快译。点「查词」展开音标和常见义项，再点「例句」看双语用法 |
+| 长文 | 英译中达到 500 个 Unicode 标量时，首段到达就显示。出字期间窗框固定，可以滚动阅读，完成后可复制全文 |
 
 菜单栏还可以直接翻译剪贴板、改用 **⌃⌥T**，或开启登录时启动。
 
-**1.5.0 本机候选版**支持按需查词和长文流式翻译。英文单词先出普通译文，点「查词」可看音标、多义项和双语例句。英译中达到 500 个 Unicode 标量时，译文在同一浮窗逐段显示，出字期间窗口大小固定。完整译文可用时点「复制」或按 **⌘⇧C**。[浅色实机录像](docs/acceptance/2026-12-04/desktop-light.mp4) · [深色实机录像](docs/acceptance/2026-12-04/desktop-dark.mp4) · [候选验收记录](docs/translation-experience-plan.md)
+实机录像展示了从选中一段英文到译文完整可复制的过程。[1.5.0 发布说明](https://github.com/chicogong/qyi/releases/tag/v1.5.0) · [浅色录像](docs/acceptance/2026-12-04/desktop-light.mp4) · [深色录像](docs/acceptance/2026-12-04/desktop-dark.mp4)
 
 ## 隐私、签名与服务
 
@@ -46,7 +47,7 @@
 
 只有主动触发翻译时才读取文字。部分应用通过「复制」提供选区，轻译会在取词后恢复原剪贴板及其格式。设备编号、快捷键和窗口位置保存在本机。每次运行最多在内存中缓存 16 条成功译文，退出即清空。
 
-更新公开安装包后，macOS 可能要求重新允许辅助功能。开发文档包含源码构建、测试和使用固定本机签名的步骤。[开发文档](docs/development.md) · [v1.4.2 收尾验收](docs/v1.4.2-review.md)
+更新公开安装包后，macOS 可能要求重新允许辅助功能。开发文档包含源码构建、测试和使用固定本机签名的步骤。[开发文档](docs/development.md) · [1.5.0 验收记录](docs/translation-experience-plan.md)
 
 ## 许可与免责声明
 
