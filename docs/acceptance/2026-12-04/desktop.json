@@ -130,7 +130,47 @@
         "sourceCursorRestored": true,
         "visibilitySamples": 21
       }
-    ]
+    ],
+    "codex_readonly_reply": {
+      "source": "An already sent Codex assistant reply, noneditable AXStaticText",
+      "shortcut": "⌘⇧E",
+      "clipboard_control": "The red bicycle is next to the river. (plain text and a custom pasteboard type)",
+      "selection_verified_by": "Copy in the source application before each global shortcut",
+      "selected_in_order": [
+        {
+          "word": "bank",
+          "translation": "银行",
+          "origin": "来自选区",
+          "mouse_gesture": "mouse drag",
+          "previous_panel_open": false,
+          "control_clipboard_preserved": true
+        },
+        {
+          "word": "charge",
+          "translation": "充电",
+          "origin": "来自选区",
+          "mouse_gesture": "double-click on rendered word",
+          "previous_panel_open": true,
+          "control_clipboard_preserved": true
+        },
+        {
+          "word": "Hello",
+          "translation": "你好",
+          "origin": "来自选区",
+          "mouse_gesture": "double-click on rendered word",
+          "previous_panel_open": true,
+          "control_clipboard_preserved": true
+        }
+      ],
+      "escape": {
+        "single_key_hid_panel": true,
+        "frontmost_source": "com.openai.codex",
+        "original_word_copy_after_escape": "Hello",
+        "right_arrow_native_control": "same-word",
+        "right_arrow_after_escape": "same-word"
+      },
+      "source_excerpt": "codex-readonly-words.png"
+    }
   },
   "system_input_methods": {
     "Apple Simplified Pinyin": [
@@ -183,7 +223,40 @@
     ],
     "system_text_service": "service supplied selection umbrella 来自选区 雨伞",
     "signed_app_with_existing_grant": "Selected the Notes sample using the global shortcut after relaunch; see timing run 05.",
-    "same_running_process_tcc_grant": "Not exercised. Existing user consent was preserved."
+    "same_running_process_tcc_grant": {
+      "verified": true,
+      "version": "1.5.0 (10)",
+      "isolated_test_identity": true,
+      "candidate_executable_text_section_matches": true,
+      "source": "TextEdit, fixed nonempty selection and a different clipboard sentence",
+      "before_grant": {
+        "pid": 43635,
+        "selected_word": "bank",
+        "origin": "来自剪贴板",
+        "translation": "红色自行车在河旁边。",
+        "enable_selection_visible": true,
+        "control_clipboard_preserved": true
+      },
+      "first_shortcut_after_grant": {
+        "pid": 43635,
+        "selected_word": "bank",
+        "origin": "来自选区",
+        "translation": "银行",
+        "enable_selection_visible": false,
+        "control_clipboard_preserved": true
+      },
+      "same_launch_timestamp": true,
+      "grant_to_shortcut_latency": "Not timed from the system consent action.",
+      "after_test_grant_reset_and_fresh_launch": {
+        "pid": 82315,
+        "selected_word": "bank",
+        "origin": "来自剪贴板",
+        "translation": "红色自行车在河边。",
+        "enable_selection_visible": true,
+        "control_clipboard_preserved": true
+      },
+      "cleanup": "Temporary permission reset and verified, test application removed, original daily process retained its default shortcut."
+    }
   },
   "timing": {
     "origin": "system-wide hotkey key-down immediately before event posting",
@@ -373,7 +446,7 @@
     }
   },
   "coverage_notes": [
-    "The three-word Codex sequence and the returned caret were verified in its unsent composer. A three-word run in a read-only conversation message was not established.",
+    "Codex was verified in its editable composer and in a sent, read-only reply. The unsent composer restored its caret. In the read-only reply, the same original word remained copyable after Escape and the right arrow, matching the source app on its own.",
     "The four-second clips include one live request per appearance. The full reception range is reported independently for all five requests."
   ],
   "direct_api_recheck": {
