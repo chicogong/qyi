@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    name: Swift Test & macOS App Bundle
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Swift version
+        run: swift --version
+
+      - name: Run SwiftPM tests
+        run: ./scripts/swiftpm test
+
+      - name: Build and verify app bundle
+        run: ./scripts/build.sh
+
+      - name: Package zip artifact with SHA-256
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent ".build/轻译.app" "dist/Qyi-macOS.zip"
+          shasum -a 256 "dist/Qyi-macOS.zip" > "dist/Qyi-macOS.zip.sha256"
+          cat "dist/Qyi-macOS.zip.sha256"
+
+      - name: Upload macOS build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Qyi-macOS
+          path: |
+            dist/Qyi-macOS.zip
+            dist/Qyi-macOS.zip.sha256
+          if-no-files-found: error
